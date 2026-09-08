@@ -119,6 +119,12 @@ Dithering happens on the server, not here — see `docs/protocol.md`. The device
 pixels that are already exactly one of the six and does no colour work beyond packing
 nibbles.
 
+**So does rotation.** The frame is physically portrait — 154 mm wide by 214 mm tall, with the
+panel's 160 mm long axis running vertically — but the panel scans 800 × 480 whichever way it
+is standing. The buffer written here is always panel-native; the server sends rows already in
+scan order. Nothing in this driver knows which way up the picture is, and that is deliberate:
+a rotation the device does not perform is a rotation that cannot be wrong.
+
 ## Init sequence
 
 Taken from the vendor driver, which is the only public description of this panel's

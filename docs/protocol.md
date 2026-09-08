@@ -27,6 +27,24 @@ The frame polls on its own schedule and applies the guardian to whatever comes b
 is an *offer*, not an instruction: if the interval floor has not passed, the image is held
 and painted when it may be.
 
+### Orientation
+
+**The frame stands in portrait.** That is a property of the hardware, not a preference: the
+outline is 154 × 214 mm and the panel's 160 mm long axis cannot lie across a 154 mm frame, so
+it runs vertically. The stand and the hook both mount it that way.
+
+The panel scans 800 × 480 regardless, so **the wire format stays panel-native and the server
+delivers the image already rotated.** The header's width and height describe the panel, not
+the picture: always 800 and 480. A portrait image is 480 wide × 800 tall as a picture and
+arrives as 800 × 480 worth of rows in panel scan order.
+
+Rotating on the server rather than on the device is the same principle as dithering there: the
+frame's job is to write bytes to SPI, and every transformation it does not perform is a
+transformation that cannot be wrong at 3 a.m. with nobody watching. A payload sent in the
+wrong orientation is still 192,000 valid bytes and will paint — sideways. The CRC cannot catch
+that and is not meant to; it is a server bug, and it is obvious the moment anyone looks at the
+frame.
+
 ### Why a raw framebuffer and not a BMP
 
 The payload is exactly what goes out over SPI: 4 bits per pixel, two pixels per byte, high
@@ -73,7 +91,16 @@ no path around it exists.
 
 ## What the server owes
 
-- Images already dithered to the six panel colours, already cropped to 800 × 480.
+- Images already dithered to the six panel colours, cropped to **480 × 800 portrait**, and
+  rotated into panel scan order.
+- A crop window chosen for the subject, not the geometry. The source material here is
+  overwhelmingly 9:16 and ~20:9 phone stills — both narrower than the panel's 3:5 — so the
+  crop is almost always vertical, and on the 20:9 family it removes about a quarter of the
+  height. A centred quarter takes the head off a standing person. Bias the window with the
+  faces the pipeline has already found; what should go is sky and floor.
+- Nothing that started life in landscape. A landscape photo cropped to 3:5 keeps 27% of its
+  width, and letterboxed it occupies 27% of the frame's height between two white bands that
+  read as a rendering fault. Filter on aspect ratio at the source.
 - A stable `ETag` per image, so an unchanged image is a `304` and costs nothing.
 - Its own rate limiting, mirroring the guardian rather than relying on it. Two independent
   limiters is the design, not redundancy: the server knows about quiet hours and content, the
