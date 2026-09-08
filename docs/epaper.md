@@ -122,19 +122,38 @@ covers every case without touching glass.
 1. **Hard floor: 300 s** between refreshes, measured against a monotonic clock *and* the
    NVS-persisted timestamp, so a reboot cannot reset it. The vendor limit is 180 s; the extra
    is margin, and the operational setting is far slower than either.
-2. **Keepalive: 20 h, and the firmware does it itself.** Not for burn protection — see above,
-   that claim does not survive contact with the shelf-label market. It earns its place as a
-   **self-test and a liveness signal**, and it happens to satisfy the vendor's recommendation
-   for free.
+2. **Keepalive: 20 h, and the firmware does it itself.** This rule is **precautionary, not
+   protective**, and it is worth being exact about that because two better-sounding
+   justifications do not hold up.
 
-   A frame that has not changed in twenty hours means something upstream is dead: the server,
-   the network, the pull loop, an OTA that never came back. A repaint that *succeeds* proves
-   the panel, the driver, the held copy in flash and the guard are all still working — the
-   whole paint path, exercised end to end, once a day, at a cost of at most one refresh. A
-   repaint that *fails* surfaces a fault that would otherwise sit invisible behind a picture
-   that still looks fine.
+   *Not burn protection.* See above: shelf labels hold one image for months.
 
-   That is worth more than the burn-in argument, and unlike the burn-in argument it is true.
+   *Not a self-test either*, which was the second thing I claimed for it. An MQTT heartbeat
+   proves the device is alive every minute for free, a CRC proves the held copy is intact
+   without painting anything, and the guard is proven by `make test`. In normal operation the
+   frame repaints hourly anyway, so a dead panel surfaces within the hour regardless. The
+   keepalive only ever fires after twenty silent hours — and in that situation what you want to
+   know is that the *server* is dead, which monitoring reports sooner and cheaper. Spending a
+   panel refresh to learn something a heartbeat already said is a bad trade.
+
+   **What actually justifies it is the asymmetry.** Pigment sedimentation and aggregation in a
+   suspended-particle fluid is real physics; the argument above says it operates on months
+   rather than a day, not that it is zero. The vendor says 24 h. Their manual's reliability
+   section says `TBD`. If that judgement is wrong the panel is ruined, it cannot be replaced
+   separately from the frame, and there is no datasheet to appeal to. If it is right, the cost
+   of having been careful is one extra refresh per multi-day outage — which in normal operation
+   is never, because hourly updates reset the clock long before twenty hours.
+
+   Unbounded unrecoverable downside, rounding-error cost, incomplete datasheet. That is when
+   you buy the insurance.
+
+   One genuine secondary benefit, which is not the reason but is worth having: the repaint is
+   the only thing that ever exercises the recovery path. A held copy that has never been read
+   back is not a backup.
+
+   Stretching the interval was considered — if the mechanism is months-scale, 7 days would be
+   equally precautionary at a seventh of the cost. Rejected: it fires approximately never as it
+   is, so stretching buys nothing measurable and forfeits literal vendor compliance for it.
 
    It also has to be the firmware's own job, because the obvious implementation is a permission
    — "unchanged content may now be repainted" — which leaves it depending on something else

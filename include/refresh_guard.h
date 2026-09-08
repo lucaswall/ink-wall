@@ -39,10 +39,11 @@ struct GuardLimits {
   // 300 s against a vendor minimum of 180 s. The operational cadence is hourly; this is the
   // wall, not the setting.
   int32_t min_interval_s = 300;
-  // How long the frame may go without proving it can still paint. Not burn protection — see
-  // "How solid are these numbers" in docs/epaper.md. Twenty hours leaves four of slack under
-  // the vendor's recommendation, which is enough for a stuck pull loop or a rebooting server
-  // to recover on its own before the firmware self-tests, and enough to retry if it fails.
+  // How long one image may stand before the firmware repaints it from its own copy. This is
+  // insurance against an unrecoverable downside under an incomplete datasheet, not a defence
+  // against a demonstrated hazard — see "How solid are these numbers" in docs/epaper.md.
+  // Twenty hours leaves four of slack under the vendor's recommendation: enough for a stuck
+  // pull loop or a rebooting server to recover on its own, and enough to retry if it fails.
   int32_t keepalive_s = 20 * 3600;
   // The vendor's recommended maximum. Crossing it means the self-test above did not run: a
   // liveness fault to report, never a threshold to act on for the first time.
@@ -114,10 +115,9 @@ class RefreshGuard {
   // persisted after every paint, and why it is persisted somewhere soldered down
   // (see docs/epaper.md).
   //
-  // `Critical` means the repaint was owed and did not happen, so the daily self-test did not
-  // run. That is a LIVENESS fault, not a damage alarm — the vendor's "the screen will burn"
-  // does not survive the fact that shelf labels hold one image for months (docs/epaper.md).
-  // Raise it because the frame has stopped proving it works, and leave the picture up.
+  // `Critical` means the repaint was owed and did not happen. Raise a fault and LEAVE THE
+  // PICTURE UP: the hold rule is precautionary rather than protective (docs/epaper.md), so
+  // there is nothing here worth blanking a photograph over.
   Hold hold_state(const GuardInput &in) const {
     if (in.now_unix < kEpochSane || ledger_.last_refresh_unix == 0) return Hold::Fresh;
     const int64_t held = in.now_unix - ledger_.last_refresh_unix;
