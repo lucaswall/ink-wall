@@ -1,0 +1,48 @@
+#pragma once
+// The panel's service record. Persisted in NVS; the only copy that exists.
+//
+// THE RULE: every counter here moves forward or not at all. Nothing in this repository may
+// decrement one, reset one, or write a smaller value over a larger one. A ledger that can
+// go backwards is a rate limiter that can be defeated by a reboot, and a refresh budget
+// that can be spent twice. See "Two things that must not change" in CLAUDE.md.
+//
+// Erasing flash destroys this. There is no second copy and it cannot be reconstructed —
+// which is why there is no `make erase` target.
+
+#include <cstdint>
+
+namespace inkwall {
+
+// Wall-clock times before this are not real: the RTC is unset, NTP has not answered, or the
+// value came back from a corrupt read. 2026-01-01T00:00:00Z.
+constexpr int64_t kEpochSane = 1767225600;
+
+struct RefreshLedger {
+  uint32_t odometer = 0;            // total refreshes over the panel's life, monotonic
+  int64_t last_refresh_unix = 0;    // 0 = never refreshed; only ever set to a trusted clock
+  int64_t day_window_start = 0;     // start of the current 24 h counting window
+  uint16_t day_count = 0;           // refreshes inside that window
+  bool locked_out = false;          // tripped by the daily cap; only a human clears it
+
+  // Written after a refresh completes, before it is reported as successful: a crash between
+  // painting and recording must lose the image, never the count.
+  //
+  // `now_unix` must be trusted (see kEpochSane) — an untrusted clock advances the odometer
+  // and nothing else, because a window keyed on a wrong time is worse than no window.
+  void record(int64_t now_unix, uint16_t day_cap) {
+    odometer++;
+
+    if (now_unix < kEpochSane) return;
+
+    if (day_window_start == 0 || now_unix - day_window_start >= 86400) {
+      day_window_start = now_unix;
+      day_count = 0;
+    }
+    day_count++;
+    if (day_count >= day_cap) locked_out = true;
+
+    if (now_unix > last_refresh_unix) last_refresh_unix = now_unix;
+  }
+};
+
+}  // namespace inkwall

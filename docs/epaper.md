@@ -1,0 +1,147 @@
+# The panel
+
+7.3″ E Ink **Spectra 6 (E6)**, 800 × 480, 0.2 mm pitch, 160 × 96 mm active area. Six
+colours, two grey levels (which is to say none), **full refresh only — there is no partial
+or fast mode**, ~25 s per refresh, and a visible flicker cycle throughout that is normal.
+
+This document is why the guardian exists. Read it before touching `src/epd_*` or
+`include/refresh_guard.h`.
+
+## The safety envelope
+
+From the vendor's colour e-paper precautions and the panel user manual. These are limits,
+not preferences, and violating them damages the panel in ways the documentation describes as
+unrepairable.
+
+| Constraint | Limit | What happens otherwise |
+|---|---|---|
+| Minimum interval between refreshes | **≥ 180 s** | Cycling faster stresses the pigment film |
+| Maximum time holding one image | **≤ 24 h** | "The screen will burn and it is difficult to repair" |
+| Idle state | **asleep or powered off** | "Will remain in a high voltage state for a long time, which will damage the e-Paper and cannot be repaired" |
+| Before long storage | **clear to white** | Colour set retention |
+| Operating temperature | **0 → +50 °C** | The waveform is temperature-compensated; outside the range it is wrong |
+| Storage temperature | −25 → +60 °C | |
+
+Two mechanical facts that shape the driver:
+
+- Once the panel is in deep sleep, **image data sent to it is ignored** until it is
+  re-initialised.
+- Deep sleep (`0x07`) is exited **only by a hardware reset**. There is no SPI wake.
+
+There is **no published cycle-life figure**. The panel user manual's reliability section
+reads `TBD`. E Ink's marketing quotes "8,000 to 20,000 refresh cycles per battery charge",
+which is a power figure and says nothing about how many refreshes the film survives. We
+therefore count every refresh and assume the budget is finite and unknown.
+
+## What the vendor firmware does about all this
+
+Nothing. This is not an accusation, it is the reason this repository exists — verified by
+reading Waveshare's driver (`display_bsp.cpp`, 848 lines) and all three of its modes:
+
+- The refresh sequence is `POWER_ON (0x04)` → `DISPLAY_REFRESH (0x12)` → `POWER_OFF (0x02)`.
+  Powering off after the refresh is correct as far as it goes.
+- **`DEEP_SLEEP (0x07)` appears nowhere in the tree.** The panel is never put into the state
+  its own documentation demands for idle.
+- `EPD_Init()` ends with `POWER_ON` and then only clears the framebuffer, so between init and
+  the first refresh the panel sits powered and idle — precisely the prohibited state.
+- No minimum-interval check anywhere. The upload endpoint refreshes on arrival; ten uploads
+  in ten seconds are ten refreshes in ten seconds.
+- No 24-hour keepalive. Left alone, it holds one image indefinitely.
+- The busy wait is `while(1)` with no timeout — a panel that never releases `BUSY` hangs the
+  task forever.
+- Nothing counts refreshes across reboots, so a boot loop is a refresh loop.
+
+## The guarded refresh sequence
+
+Every repaint, without exception:
+
+```
+guard.allow(now, temperature)   →  refused, with a reason, or permitted
+  hardware reset (RST low 20 ms, high, wait BUSY)
+  full init sequence
+  load framebuffer over SPI
+  POWER_ON      0x04   wait BUSY
+  DISPLAY_REFRESH 0x12  wait BUSY   (~25 s)
+  POWER_OFF     0x02   wait BUSY
+  DEEP_SLEEP    0x07
+guard.record(now)                →  ledger written to NVS before anything else
+```
+
+The panel is initialised immediately before use and asleep immediately after, every time.
+There is no "keep it warm for the next one" — that is the prohibited state, and the init
+sequence costs well under a second against a 25-second refresh.
+
+`guard.record()` writes the ledger **before** the refresh is reported as successful. A crash
+between refresh and record must lose the image, never the count.
+
+## The guardian's rules
+
+Implemented in `include/refresh_guard.h` as pure logic with an injected clock, so `make test`
+covers every case without touching glass.
+
+1. **Hard floor: 300 s** between refreshes, measured against a monotonic clock *and* the
+   NVS-persisted timestamp, so a reboot cannot reset it. The vendor limit is 180 s; the extra
+   is margin, and the operational setting is far slower than either.
+2. **Keepalive: 20 h.** If nothing new has arrived, repaint the same image. The point is that
+   the pixels get driven, not that they change. 20 h leaves four hours of slack under the
+   24 h limit for a server outage or a network hiccup.
+3. **Panel sleep is mandatory** — the sequence above. If init happens and no refresh follows
+   within 30 s, sleep it anyway.
+4. **BUSY watchdog: 90 s.** On timeout: power off, sleep the panel, back off exponentially,
+   report the fault. Never retry immediately.
+5. **Temperature gate: 5 → 45 °C** from the SHTC3, inside the panel's 0–50 °C spec with
+   margin. Refuse and log outside it.
+6. **Boot-loop lockout.** Rolling counters in NVS: refuse everything above 12 refreshes in an
+   hour or 60 in a day, and stay refused until a human clears it. This is the one rule that
+   turns a firmware bug from a dead panel into an annoyance.
+7. **Odometer**, monotonic, in NVS, published as a sensor. See "Two things that must not
+   change" in `CLAUDE.md`.
+8. **Clear to white** is a command, never automatic.
+
+## Framebuffer format
+
+Four bits per pixel, two pixels per byte, high nibble first — 800 × 480 ÷ 2 = 192,000 bytes,
+which lives in PSRAM. Colour indices:
+
+| Index | Colour | Nearest sRGB |
+|---|---|---|
+| 0 | Black | `#000000` |
+| 1 | White | `#FFFFFF` |
+| 2 | Yellow | `#FFFF00` |
+| 3 | Red | `#FF0000` |
+| 4 | *unused* | |
+| 5 | Blue | `#0000FF` |
+| 6 | Green | `#00FF00` |
+
+Index 4 is not a colour. Sending it is undefined; the encoder must never emit one.
+
+Dithering happens on the server, not here — see `docs/protocol.md`. The device receives
+pixels that are already exactly one of the six and does no colour work beyond packing
+nibbles.
+
+## Init sequence
+
+Taken from the vendor driver, which is the only public description of this panel's
+registers. Reproduced here because a magic sequence with no home is the first thing to rot:
+
+```
+0xAA  49 55 20 08 09 18      undocumented vendor unlock
+0x01  3F                     power setting
+0x00  5F 69                  panel setting
+0x03  00 54 00 44            power off sequence
+0x05  40 1F 1F 2C            booster soft start — phase A
+0x06  6F 1F 17 49            booster soft start — phase B
+0x08  6F 1F 1F 22            booster soft start — phase C
+0x30  03                     PLL control
+0x50  3F                     VCOM and data interval — also sets border colour
+0x60  02 00                  TCON
+0x61  03 20 01 E0            resolution: 800 × 480
+0x84  01
+0xE3  2F
+```
+
+`0x06` is sent again between `POWER_ON` and `DISPLAY_REFRESH`; the vendor driver does this
+and the reason is not documented. Do not remove it without a panel to test on.
+
+`0x50` sets the border colour. A border that flashes a colour on every refresh is this
+register, not a fault.
