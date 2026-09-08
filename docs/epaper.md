@@ -33,6 +33,46 @@ reads `TBD`. E Ink's marketing quotes "8,000 to 20,000 refresh cycles per batter
 which is a power figure and says nothing about how many refreshes the film survives. We
 therefore count every refresh and assume the budget is finite and unknown.
 
+## How solid are these numbers
+
+Worth knowing, because two of them are load-bearing in the firmware and they are not equally
+well founded. The table above is the vendor's, and the vendor's wording is a template applied
+across their entire e-paper range — including monochrome panels with capabilities this one does
+not have.
+
+**The idle-state rule is the hard one.** "Will remain in a high voltage state ... and cannot be
+repaired" is unambiguous, it is about the driver rather than the film, and it is the one the
+vendor's own firmware violates. Treat it as absolute.
+
+**The 180 s interval is guidance with a plausible mechanism, not a measured cliff.** Nothing in
+the panel manual states a damage threshold; the electrical sections are largely `TBD`. Two
+mechanisms make it credible anyway. The pigments need time to settle after a multi-phase drive.
+And the waveform is temperature-compensated, while 25 seconds of high-voltage driving warms the
+panel — so back-to-back updates run a waveform calibrated for a temperature the panel is no
+longer at. We comply because it costs us nothing at an hourly cadence, not because we have
+proof.
+
+**Why a Kindle does not have this problem.** It is a different display doing a different thing.
+Carta is monochrome — two pigment species — and a page turn is a **partial refresh**: a short,
+low-stress waveform the panel is rated for at sub-second intervals. The occasional full-screen
+black flash a Kindle does is not a bug; it is the periodic full refresh that clears the ghosting
+partial refreshes accumulate. **Spectra 6 has no partial mode at all** (the vendor FAQ: "Does
+this screen support fast refresh? No"). Every update we can perform is the expensive one — six
+pigment species of differing charge, driven through fluid over ~25 s. A Kindle does a cheap
+operation often and an expensive one rarely. We only have the expensive one.
+
+**The 24 h maximum is the weakest claim in the table, and "the screen will burn" overstates
+it.** Image sticking is a real mechanism, but the literature attributes it mainly to
+*accumulated partial refreshes* without an intervening full refresh — which is precisely what
+this panel cannot do. More decisively: long-term electronic shelf labels and retail signage are
+E Ink's flagship applications for Spectra 6, and those hold one image for weeks or months. A
+panel that burned after a day could not be sold for that. The 24 h line is the same boilerplate
+the vendor applies to partial-refresh monochrome panels, where "the residual image may become
+permanent" is a genuine risk.
+
+So the keepalive below is not burn protection. Keep reading — it earns its place for a
+different and better reason.
+
 ## What the vendor firmware does about all this
 
 Nothing. This is not an accusation, it is the reason this repository exists — verified by
@@ -82,12 +122,23 @@ covers every case without touching glass.
 1. **Hard floor: 300 s** between refreshes, measured against a monotonic clock *and* the
    NVS-persisted timestamp, so a reboot cannot reset it. The vendor limit is 180 s; the extra
    is margin, and the operational setting is far slower than either.
-2. **Keepalive: 20 h, and the firmware does it itself.** This is the rule most easily got
-   wrong, because the obvious implementation is a permission — "unchanged content may now be
-   repainted" — which leaves the panel's protection depending on something else choosing to
-   act. Everything that could supply a picture is allowed to be dead: the server, the network,
-   the pull loop, the far end of an OTA that never finished. The panel is damaged all the
-   same.
+2. **Keepalive: 20 h, and the firmware does it itself.** Not for burn protection — see above,
+   that claim does not survive contact with the shelf-label market. It earns its place as a
+   **self-test and a liveness signal**, and it happens to satisfy the vendor's recommendation
+   for free.
+
+   A frame that has not changed in twenty hours means something upstream is dead: the server,
+   the network, the pull loop, an OTA that never came back. A repaint that *succeeds* proves
+   the panel, the driver, the held copy in flash and the guard are all still working — the
+   whole paint path, exercised end to end, once a day, at a cost of at most one refresh. A
+   repaint that *fails* surfaces a fault that would otherwise sit invisible behind a picture
+   that still looks fine.
+
+   That is worth more than the burn-in argument, and unlike the burn-in argument it is true.
+
+   It also has to be the firmware's own job, because the obvious implementation is a permission
+   — "unchanged content may now be repainted" — which leaves it depending on something else
+   choosing to act, and the things that would choose are exactly the ones presumed dead.
 
    So the firmware repaints **on its own, unprompted, from its own copy**:
 
@@ -97,8 +148,9 @@ covers every case without touching glass.
      that copy with no network involved. 20 h leaves four hours of slack under the vendor's
      limit — enough for a stuck loop to recover on its own, and enough to retry the repaint if
      the first attempt fails.
-   - `Critical` at 24 h means the repaint was owed and did not happen. Raise a fault; never
-     sit quietly.
+   - `Critical` at 24 h means the repaint was owed and did not happen — the self-test did not
+     run. That is a liveness fault, not a damage alarm: raise it because the frame has stopped
+     proving it works, not because the panel is about to be ruined.
 
    **Flash, not the TF card.** The card is removable, optional, and vendor-firmware
    infrastructure — our firmware has no other use for it. A mitigation that stops working when
@@ -109,12 +161,14 @@ covers every case without touching glass.
    **The ladder, when the repaint cannot happen as intended:**
 
    1. Repaint the held frame from flash. This is the normal path and needs nothing else alive.
-   2. If that read fails — corrupt partition, bad CRC — **clear the panel to white.** White is
-      the vendor's own documented safe state for an idle panel, it removes the burn risk, and
-      it is unmistakably wrong to look at, which is the point: a blank frame gets reported by
-      whoever walks past it. Raise a fault.
-   3. If a physical gate is refusing (too cold, locked out, settling), do neither. Escalate and
-      wait. Immediate harm outranks slow harm.
+   2. If that read fails — corrupt partition, bad CRC — **leave the picture up** and raise the
+      fault. An earlier draft cleared the panel to white here, on the theory that a blank frame
+      gets noticed. That trade is wrong once the burn risk is priced honestly: blanking a
+      family photo because a flash read failed destroys the thing the device exists for, to
+      avoid a hazard that shelf labels demonstrate is not there. White-clear stays what it
+      always should have been — a decommissioning command, run deliberately before storage.
+   3. If a physical gate is refusing (too cold, locked out, settling), do nothing but escalate.
+      Immediate harm outranks slow harm, and here the slow harm is close to nil.
 
    **When the obligation meets a physical gate, the gate wins.** A repaint below 5 °C is
    immediate harm and the hold limit is slow harm, so `Due` does not override the temperature

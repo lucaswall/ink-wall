@@ -39,13 +39,13 @@ struct GuardLimits {
   // 300 s against a vendor minimum of 180 s. The operational cadence is hourly; this is the
   // wall, not the setting.
   int32_t min_interval_s = 300;
-  // 20 h against the vendor maximum below, leaving four hours of slack: enough for a stuck
-  // pull loop, a rebooting server or a wedged network to resolve itself before the firmware
-  // has to act alone, and enough for the firmware's own repaint to be retried if it fails.
+  // How long the frame may go without proving it can still paint. Not burn protection — see
+  // "How solid are these numbers" in docs/epaper.md. Twenty hours leaves four of slack under
+  // the vendor's recommendation, which is enough for a stuck pull loop or a rebooting server
+  // to recover on its own before the firmware self-tests, and enough to retry if it fails.
   int32_t keepalive_s = 20 * 3600;
-  // The vendor's limit, not ours. "If the screen keeps the same picture for a long time, the
-  // screen will burn and it is difficult to repair." Past this the panel is taking damage, so
-  // crossing it is a fault to report, never a threshold to act on for the first time.
+  // The vendor's recommended maximum. Crossing it means the self-test above did not run: a
+  // liveness fault to report, never a threshold to act on for the first time.
   int32_t hard_limit_s = 24 * 3600;
   // Inside the panel's 0-50 C operating range with margin. The waveform is temperature
   // compensated; outside the range it is simply wrong.
@@ -114,9 +114,10 @@ class RefreshGuard {
   // persisted after every paint, and why it is persisted somewhere soldered down
   // (see docs/epaper.md).
   //
-  // `Critical` means the vendor's hard limit has passed and the panel is in the damage window
-  // now. Reaching it means a repaint was owed and did not happen — the card failed, or a
-  // physical gate below is refusing. Raise a fault; do not sit quietly.
+  // `Critical` means the repaint was owed and did not happen, so the daily self-test did not
+  // run. That is a LIVENESS fault, not a damage alarm — the vendor's "the screen will burn"
+  // does not survive the fact that shelf labels hold one image for months (docs/epaper.md).
+  // Raise it because the frame has stopped proving it works, and leave the picture up.
   Hold hold_state(const GuardInput &in) const {
     if (in.now_unix < kEpochSane || ledger_.last_refresh_unix == 0) return Hold::Fresh;
     const int64_t held = in.now_unix - ledger_.last_refresh_unix;
