@@ -83,10 +83,10 @@ The same will apply to `include/topics.h` once Home Assistant is keyed on it.
 
 - Reason in **GPIO numbers**, never silkscreen labels. See the pin map in `CLAUDE.md`.
 - Every pin choice and timing constant gets a one-line reason.
-- Use `elapsed()` from `include/timing.h` for periodic work, never `delay()` in `loop()`
-  and never `now >= last + interval` — that breaks on the `millis()` rollover. Inside a
-  transmission is the one exception: the waveform is timed against absolute deadlines and
-  the gaps between frames are the protocol's, not ours.
+- For periodic work write `now - last >= interval`, never `now >= last + interval` — the
+  second breaks on the `millis()` rollover. Avoid `delay()` in `loop()`.
+- Waiting on the panel is the exception to non-blocking style: a refresh takes ~25 s and the
+  device has nothing else to do meanwhile. Wait on `BUSY` with a timeout, never a bare loop.
 
 ## Workflow
 

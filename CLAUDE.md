@@ -1,12 +1,13 @@
 # ink-wall
 
-ESP32-S3 firmware for a 7.3″ E Ink Spectra 6 photo frame — a Waveshare
-ESP32-S3-PhotoPainter — that pulls images from a server on the LAN and paints them, with a
-refresh guardian that keeps the panel inside its documented safety envelope.
+Firmware for a colour e-paper photo frame — a Waveshare ESP32-S3-PhotoPainter. It fetches a
+photograph from a server on the local network and paints it, once an hour, unattended.
 
-The panel is the point. See `docs/epaper.md` for what the display tolerates and why the
-guardian exists, `docs/hardware.md` for the board, `docs/protocol.md` for the wire contract,
-`docs/roadmap.md` for the rungs.
+The server does the picture work: choosing, cropping, dithering, rotating. The frame writes the
+finished framebuffer to the panel and keeps a copy so it is not helpless when the network is.
+
+See `docs/hardware.md` for the board, `docs/protocol.md` for the wire contract,
+`docs/epaper.md` for what the panel tolerates, `docs/roadmap.md` for the rungs.
 
 ---
 
@@ -45,17 +46,13 @@ without learning anything about the author's house.
 
 ## RULE 1 — THE AGENT NEVER REFRESHES THE PANEL
 
-**This binds the agent, not the firmware.** The firmware exists to repaint the panel, and
-building that is the work — the driver, the guardian, the pull loop, the MQTT surface. None
-of it is restricted. What is forbidden is an *agent* causing a panel refresh outside the
-guarded path while developing it.
+**This binds the agent, not the firmware.** Building the driver, the guardian, the pull loop
+and the MQTT surface is the work and none of it is restricted. What is forbidden is an *agent*
+causing a panel refresh outside the guarded path while developing it.
 
-The panel is a consumable that can be destroyed permanently and cannot be replaced
-separately from the frame. E Ink publishes no cycle-life figure for it, the panel user
-manual lists reliability as *TBD*, and the vendor's own firmware ships with none of the
-protections the vendor's own documentation demands. A build-flash-observe loop is exactly
-the shape that turns into a refresh loop, and unlike a compile error, this one is not
-undoable.
+The panel cannot be replaced separately from the frame, E Ink publishes no cycle-life figure
+for it, and its manual lists reliability as *TBD*. A build-flash-observe loop is the shape that
+turns into a refresh loop, and unlike a compile error this one is not undoable.
 
 **What is safe.** `make build`, `make upload`, `make ota`, `make test`, `make log`,
 `make check`. Flashing paints nothing. Reading state is safe: the serial banner, the MQTT
@@ -65,11 +62,10 @@ state topics, the HTTP status endpoint, the NVS ledger.
 
 - Triggering a refresh by any path that bypasses the guardian — a debug build with the
   interval lowered, a direct call to the driver, a hand-crafted MQTT command, an HTTP poke
-- Lowering `MIN_REFRESH_INTERVAL_S` "just for this test". The guardian is pure logic with an
-  injected clock; `make test` exercises every interval case in microseconds without touching
-  glass. That is what `test/` is for
-- `pio run -t erase`, `esptool erase_flash`, or anything else that wipes NVS — see below.
-  There is deliberately no `make erase` target
+- Widening any field of `GuardLimits` "just for this test". `make test` exercises every case in
+  microseconds without touching glass; that is what `test/` is for
+- `pio run -t erase`, `esptool erase_flash`, or anything else that wipes NVS — it takes the
+  refresh ledger with it. There is deliberately no `make erase` target
 - Leaving a build flashed that refreshes on boot. See the invariant below
 
 **The invariant that makes iteration safe:** *a freshly flashed image never refreshes on

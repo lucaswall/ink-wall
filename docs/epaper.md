@@ -4,8 +4,8 @@
 colours, two grey levels (which is to say none), **full refresh only — there is no partial
 or fast mode**, ~25 s per refresh, and a visible flicker cycle throughout that is normal.
 
-This document is why the guardian exists. Read it before touching `src/epd_*` or
-`include/refresh_guard.h`.
+What the panel can and cannot be asked to do, and the registers that ask it. Read it before
+touching the display driver or `include/refresh_guard.h`.
 
 ## The safety envelope
 
@@ -75,8 +75,9 @@ different and better reason.
 
 ## What the vendor firmware does about all this
 
-Nothing. This is not an accusation, it is the reason this repository exists — verified by
-reading Waveshare's driver (`display_bsp.cpp`, 848 lines) and all three of its modes:
+Nothing — verified by reading Waveshare's driver (`display_bsp.cpp`, 848 lines) and all three
+of its modes. Worth knowing because that driver is this project's hardware reference, so the
+gaps have to be filled deliberately rather than inherited:
 
 - The refresh sequence is `POWER_ON (0x04)` → `DISPLAY_REFRESH (0x12)` → `POWER_OFF (0x02)`.
   Powering off after the refresh is correct as far as it goes.
@@ -128,13 +129,11 @@ covers every case without touching glass.
 
    *Not burn protection.* See above: shelf labels hold one image for months.
 
-   *Not a self-test either*, which was the second thing I claimed for it. An MQTT heartbeat
-   proves the device is alive every minute for free, a CRC proves the held copy is intact
-   without painting anything, and the guard is proven by `make test`. In normal operation the
-   frame repaints hourly anyway, so a dead panel surfaces within the hour regardless. The
-   keepalive only ever fires after twenty silent hours — and in that situation what you want to
-   know is that the *server* is dead, which monitoring reports sooner and cheaper. Spending a
-   panel refresh to learn something a heartbeat already said is a bad trade.
+   *Not a self-test either.* An MQTT heartbeat proves the device is alive every minute for
+   free, a CRC proves the held copy is intact without painting anything, and `make test` proves
+   the guard. The frame repaints hourly in normal operation, so a dead panel surfaces within
+   the hour regardless. The keepalive only fires after twenty silent hours, and what matters
+   then is that the *server* is dead — which monitoring reports sooner and cheaper.
 
    **What actually justifies it is the asymmetry.** Pigment sedimentation and aggregation in a
    suspended-particle fluid is real physics; the argument above says it operates on months
@@ -181,11 +180,9 @@ covers every case without touching glass.
 
    1. Repaint the held frame from flash. This is the normal path and needs nothing else alive.
    2. If that read fails — corrupt partition, bad CRC — **leave the picture up** and raise the
-      fault. An earlier draft cleared the panel to white here, on the theory that a blank frame
-      gets noticed. That trade is wrong once the burn risk is priced honestly: blanking a
-      family photo because a flash read failed destroys the thing the device exists for, to
-      avoid a hazard that shelf labels demonstrate is not there. White-clear stays what it
-      always should have been — a decommissioning command, run deliberately before storage.
+      fault. Blanking a family photo to avoid a hazard shelf labels demonstrate is not there
+      would destroy the thing the device exists for. Clearing to white is a decommissioning
+      command, run deliberately before storage.
    3. If a physical gate is refusing (too cold, locked out, settling), do nothing but escalate.
       Immediate harm outranks slow harm, and here the slow harm is close to nil.
 

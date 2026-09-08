@@ -31,22 +31,18 @@ enum class Verdict {
   LockedOut,        // daily cap tripped; a human clears it
 };
 
-// These are constants, not settings. No MQTT command, no configuration file, no field in a
-// server response and no OTA parameter may change one: a limit an attacker or a bug can widen
-// is not a limit. They are injectable solely so `make test` can exercise a lockout in
-// microseconds instead of a day, and the production path always takes the defaults.
+// Constants, not settings: no command, config file, server field or OTA parameter may widen
+// one. Injectable only so `make test` can exercise a lockout in microseconds.
 struct GuardLimits {
   // 300 s against a vendor minimum of 180 s. The operational cadence is hourly; this is the
   // wall, not the setting.
   int32_t min_interval_s = 300;
-  // How long one image may stand before the firmware repaints it from its own copy. This is
-  // insurance against an unrecoverable downside under an incomplete datasheet, not a defence
-  // against a demonstrated hazard — see "How solid are these numbers" in docs/epaper.md.
-  // Twenty hours leaves four of slack under the vendor's recommendation: enough for a stuck
-  // pull loop or a rebooting server to recover on its own, and enough to retry if it fails.
+  // Insurance under an incomplete datasheet, not a defence against a demonstrated hazard —
+  // see "How solid are these numbers" in docs/epaper.md. Four hours of slack under the
+  // vendor's recommendation, so a stuck pull loop can recover before the firmware acts alone.
   int32_t keepalive_s = 20 * 3600;
-  // The vendor's recommended maximum. Crossing it means the self-test above did not run: a
-  // liveness fault to report, never a threshold to act on for the first time.
+  // The vendor's recommended maximum. Crossing it means the repaint above did not happen: a
+  // fault to report, never a threshold to act on for the first time.
   int32_t hard_limit_s = 24 * 3600;
   // Inside the panel's 0-50 C operating range with margin. The waveform is temperature
   // compensated; outside the range it is simply wrong.
@@ -106,18 +102,9 @@ class RefreshGuard {
     ledger_.record(in.now_unix, limits_.day_cap);
   }
 
-  // How long the current image has been standing, as an obligation rather than a hint.
-  //
-  // `Due` is not permission to repaint if something else feels like it — it is an instruction
-  // to the main loop to repaint the *held* image from the copy in flash, on its own, with no
-  // server, no network, no TF card and no command involved. Everything that could supply a new
-  // picture is allowed to be dead; the panel is damaged all the same. That is why the frame is
-  // persisted after every paint, and why it is persisted somewhere soldered down
-  // (see docs/epaper.md).
-  //
-  // `Critical` means the repaint was owed and did not happen. Raise a fault and LEAVE THE
-  // PICTURE UP: the hold rule is precautionary rather than protective (docs/epaper.md), so
-  // there is nothing here worth blanking a photograph over.
+  // `Due` is an instruction, not permission: the main loop repaints the held frame from flash
+  // unprompted, because everything that could supply a new picture is allowed to be dead.
+  // `Critical` means that did not happen — raise a fault and leave the picture up.
   Hold hold_state(const GuardInput &in) const {
     if (in.now_unix < kEpochSane || ledger_.last_refresh_unix == 0) return Hold::Fresh;
     const int64_t held = in.now_unix - ledger_.last_refresh_unix;

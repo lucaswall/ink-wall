@@ -2,21 +2,15 @@
 // The image the frame paints when it has nothing of its own: first light at rung 5, and the
 // fallback when the held frame in flash is missing or fails its CRC.
 //
-// It is drawn, not stored. A stored placeholder would be 192 KB of binary in a repository
-// whose RULE 0 forbids images, and it could only ever say "something painted". Drawing it
-// costs a few dozen lines and lets the card be *diagnostic*: every rendering bug this project
-// can have is visible in it at a glance, from across the room, with no instrument.
+// Drawn rather than stored: RULE 0 forbids images in this repository, and a stored placeholder
+// could only ever say "something painted". Every element below exists to make one class of
+// rendering bug visible across a room with no instrument.
 //
-// It is never painted automatically at boot. A freshly flashed image never refreshes on boot
-// (RULE 1 in CLAUDE.md) — the card is painted when something explicitly asks for it.
-//
-// What each element is for:
+// Never painted automatically at boot — a freshly flashed image never refreshes on boot
+// (RULE 1). It is painted when something explicitly asks.
 //
 //   Six colour bars      every palette entry reaches the panel, and the nibble values map to
 //                        the colours we think they do. A swapped index shows as wrong bars.
-//                        Each bar is outlined in black so the WHITE one is verifiable — on a
-//                        white ground an unoutlined white bar and a bar that never painted
-//                        look identical.
 //   Corner block         orientation. It sits in the LOGICAL TOP-LEFT and nowhere else, so a
 //                        card that shows it anywhere but the upper left means the rotation
 //                        below is wrong — bottom-right is 180 degrees out, the other corners
@@ -71,10 +65,8 @@ inline void fill_rect(uint8_t *buf, uint16_t x0, uint16_t y0,
     for (uint16_t x = x0; x < x0 + w; x++) put(buf, x, y, colour);
 }
 
-// Every patch gets one, and the reason is the white patch. On a white ground an unoutlined
-// white bar is indistinguishable from a bar that never painted, so the one colour hardest to
-// verify would have been the one the card could not verify. Found by looking at a render; the
-// structural tests all passed.
+// Every patch is outlined because of the white one: on a white ground an unoutlined white bar
+// is indistinguishable from a bar that never painted.
 inline void outline_rect(uint8_t *buf, uint16_t x0, uint16_t y0,
                          uint16_t w, uint16_t h, uint8_t colour) {
   fill_rect(buf, x0, y0, w, 1, colour);

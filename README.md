@@ -1,58 +1,57 @@
 # ink-wall
 
-Firmware for a **Waveshare ESP32-S3-PhotoPainter** — a 7.3″ E Ink Spectra 6 photo frame in a
-wooden surround — that pulls images from a server on the local network and paints them.
+Firmware for a colour e-paper photo frame. It stands on a shelf, fetches a photograph from a
+server on the local network, and paints it. Once an hour, quietly, for years.
 
-The interesting part is not the pulling. It is that the panel has a documented safety
-envelope, no published cycle life, and vendor firmware that enforces none of it. This
-firmware is built around a **refresh guardian**: pure, tested logic that every repaint passes
-through, which knows the minimum interval, the maximum time an image may be held, the
-temperature range, and how many refreshes have happened over the panel's life.
+The hardware is a **Waveshare ESP32-S3-PhotoPainter**: a 7.3″ E Ink Spectra 6 panel in a wooden
+frame, 800 × 480, six colours, driven by an ESP32-S3 with WiFi.
 
-## What the panel needs
+## How it works
 
-| | |
-|---|---|
-| Minimum interval between refreshes | 180 s (this firmware uses 300 s) |
-| Maximum time holding one image | 24 h (this firmware repaints at 20 h) |
-| Idle state | asleep or powered off — never idle-and-powered |
-| Operating temperature | 0 – 50 °C (this firmware gates at 5 – 45 °C) |
-| Published cycle life | none; the panel manual says *TBD* |
+The server does the picture work — chooses the photo, crops it to the frame, dithers it to the
+six colours the panel can show, and rotates it into the panel's scan order. The frame fetches
+the finished framebuffer over HTTP and writes it to the panel. Splitting it that way keeps the
+device simple: it has no decoder, no colour science and no image format to parse, and every
+transformation it does not perform is one that cannot go wrong unattended.
 
-Full detail, including what happens when each is violated and where the numbers come from,
-is in [`docs/epaper.md`](docs/epaper.md).
+Around that sit the things an unattended device needs: a refresh guardian that keeps the panel
+inside its rated limits, a copy of the current frame in flash so the device is not helpless
+when the network is, sensors, OTA updates, and a Home Assistant surface.
 
 ## Status
 
-Rung 1: toolchain, module and USB console proven; the guardian exists and is tested. Nothing
-drives the display yet. See [`docs/roadmap.md`](docs/roadmap.md).
+Early. The desktop-testable parts are written and pinned by tests; nothing has been flashed to
+the board yet. `docs/roadmap.md` has the rungs and which are done.
 
 ## Build
 
-Needs [PlatformIO Core](https://platformio.org/install/cli). The ESP32-S3 toolchain and the
-pioarduino platform are pulled on first build.
+Needs [PlatformIO Core](https://platformio.org/install/cli). The ESP32-S3 toolchain is pulled
+on first build.
 
 ```
-make test      # the guardian, on the desktop — no board needed
+make test      # desktop tests, no board needed
 make build
 make upload    # USB; the port is /dev/cu.usbmodem* — this board has no CH340
 make run       # flash, then read the boot banner
 make ota OTA_HOST=<host>
 ```
 
-`make help` lists the rest. There is no `erase` target, on purpose:
-erasing flash destroys the panel's refresh ledger.
+`make help` lists the rest. There is no `erase` target: erasing flash destroys the panel's
+refresh ledger.
 
 ## Layout
 
 ```
-include/refresh_guard.h    the gate every repaint passes through — pure logic
-include/refresh_ledger.h   the panel's service record, monotonic, NVS-backed
+src/                       hardware — pins, peripherals, panel driver
+include/                   pure logic, header-only, tested on the desktop
+  refresh_guard.h            when a repaint is allowed, and when one is owed
+  refresh_ledger.h           the panel's service record
+  test_card.h                the frame's own image, and the panel coordinate mapping
 test/                      desktop tests for the above
-src/                       hardware
-docs/epaper.md             the panel: limits, registers, framebuffer format
 docs/hardware.md           the board: chips, pin map, headers
+docs/epaper.md             the panel: limits, registers, framebuffer format
 docs/protocol.md           the wire contract with the server
+docs/roadmap.md            the rungs
 docs/code-standards.md     binding on every change
 ```
 
@@ -60,7 +59,7 @@ docs/code-standards.md     binding on every change
 
 MIT — see [`LICENSE`](LICENSE).
 
-The panel register sequence in `docs/epaper.md` was read from Waveshare's own
-[ESP32-S3-PhotoPainter firmware](https://github.com/waveshareteam/ESP32-S3-PhotoPainter),
-which is MIT-licensed. It is the only public description of this panel's initialisation.
-This implementation is independent; that firmware is a hardware reference, not a base.
+The panel register sequence in `docs/epaper.md` was read from Waveshare's
+[ESP32-S3-PhotoPainter firmware](https://github.com/waveshareteam/ESP32-S3-PhotoPainter), which
+is MIT-licensed and is the only public description of this panel's initialisation. This
+implementation is independent; that firmware is a hardware reference, not a base.
