@@ -102,6 +102,11 @@ no path around it exists.
   width, and letterboxed it occupies 27% of the frame's height between two white bands that
   read as a rendering fault. Filter on aspect ratio at the source.
 - A stable `ETag` per image, so an unchanged image is a `304` and costs nothing.
-- Its own rate limiting, mirroring the guardian rather than relying on it. Two independent
-  limiters is the design, not redundancy: the server knows about quiet hours and content, the
+- Its own interval limiting, mirroring the guardian rather than relying on it. Two independent
+  limiters is the design, not redundancy: the server knows about the content and the queue, the
   firmware knows about the panel.
+
+**The server owes no keepalive.** The 20-hour repaint is the firmware's obligation and the
+firmware's alone, performed from `held.bin` on the card with nothing on the network involved —
+see `docs/epaper.md`. A server-side keepalive would be a second owner of one rule, and the
+failure it is meant to cover is precisely the one where the server is not there.

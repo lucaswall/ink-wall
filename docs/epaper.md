@@ -82,9 +82,33 @@ covers every case without touching glass.
 1. **Hard floor: 300 s** between refreshes, measured against a monotonic clock *and* the
    NVS-persisted timestamp, so a reboot cannot reset it. The vendor limit is 180 s; the extra
    is margin, and the operational setting is far slower than either.
-2. **Keepalive: 20 h.** If nothing new has arrived, repaint the same image. The point is that
-   the pixels get driven, not that they change. 20 h leaves four hours of slack under the
-   24 h limit for a server outage or a network hiccup.
+2. **Keepalive: 20 h, and the firmware does it itself.** This is the rule most easily got
+   wrong, because the obvious implementation is a permission — "unchanged content may now be
+   repainted" — which leaves the panel's protection depending on something else choosing to
+   act. Everything that could supply a picture is allowed to be dead: the server, the network,
+   the pull loop, the far end of an OTA that never finished. The panel is damaged all the
+   same.
+
+   So the firmware repaints **on its own, unprompted, from its own copy**:
+
+   - After every successful paint, the packed framebuffer is written to the TF card
+     (`/inkwall/held.bin`, 192,000 bytes). That file is the only thing standing between a
+     dead server and a burned panel, and writing it is part of the paint, not a follow-up.
+   - `RefreshGuard::hold_state()` returns `Due` at 20 h. The main loop must then repaint from
+     `held.bin` with no network involved. 20 h leaves four hours of slack under the vendor's
+     limit — enough for a stuck loop to recover on its own, and enough to retry the repaint if
+     the first attempt fails.
+   - `Critical` at 24 h means the repaint was owed and did not happen. Raise a fault; never
+     sit quietly.
+
+   **When the obligation meets a physical gate, the gate wins.** A repaint below 5 °C is
+   immediate harm and the hold limit is slow harm, so `Due` does not override the temperature
+   gate, the boot-settle window, or the daily lockout. It escalates instead: the loop reports
+   that the panel is overdue and being refused, and a human resolves it. A guard that could be
+   overridden by another rule inside the same firmware is not a guard.
+
+   The 4-hour gap between `Due` and `Critical` exists precisely so that this escalation has
+   somewhere to happen before damage starts.
 3. **Panel sleep is mandatory** — the sequence above. If init happens and no refresh follows
    within 30 s, sleep it anyway.
 4. **BUSY watchdog: 90 s.** On timeout: power off, sleep the panel, back off exponentially,

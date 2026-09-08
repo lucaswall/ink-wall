@@ -13,6 +13,13 @@
 
 namespace inkwall {
 
+// How long the panel has been holding one image. See RefreshGuard::hold_state.
+enum class Hold {
+  Fresh,      // inside the keepalive window; nothing owed
+  Due,        // the firmware must repaint the held image itself, unprompted
+  Critical,   // past the vendor's hard limit — the panel is in the damage window now
+};
+
 enum class Verdict {
   Allow,
   TooSoon,          // inside the minimum interval
@@ -24,13 +31,22 @@ enum class Verdict {
   LockedOut,        // daily cap tripped; a human clears it
 };
 
+// These are constants, not settings. No MQTT command, no configuration file, no field in a
+// server response and no OTA parameter may change one: a limit an attacker or a bug can widen
+// is not a limit. They are injectable solely so `make test` can exercise a lockout in
+// microseconds instead of a day, and the production path always takes the defaults.
 struct GuardLimits {
   // 300 s against a vendor minimum of 180 s. The operational cadence is hourly; this is the
   // wall, not the setting.
   int32_t min_interval_s = 300;
-  // 20 h against a vendor maximum of 24 h, leaving four hours of slack for a server outage
-  // before the panel is at risk.
+  // 20 h against the vendor maximum below, leaving four hours of slack: enough for a stuck
+  // pull loop, a rebooting server or a wedged network to resolve itself before the firmware
+  // has to act alone, and enough for the firmware's own repaint to be retried if it fails.
   int32_t keepalive_s = 20 * 3600;
+  // The vendor's limit, not ours. "If the screen keeps the same picture for a long time, the
+  // screen will burn and it is difficult to repair." Past this the panel is taking damage, so
+  // crossing it is a fault to report, never a threshold to act on for the first time.
+  int32_t hard_limit_s = 24 * 3600;
   // Inside the panel's 0-50 C operating range with margin. The waveform is temperature
   // compensated; outside the range it is simply wrong.
   int16_t min_temp_c = 5;
@@ -89,12 +105,23 @@ class RefreshGuard {
     ledger_.record(in.now_unix, limits_.day_cap);
   }
 
-  // The keepalive is a deadline, not a preference: past it the panel is holding one image
-  // longer than the vendor allows. The caller uses this to decide when to repaint unchanged
-  // content, and to escalate if the guard is refusing while the deadline passes.
-  bool keepalive_due(const GuardInput &in) const {
-    if (in.now_unix < kEpochSane || ledger_.last_refresh_unix == 0) return false;
-    return in.now_unix - ledger_.last_refresh_unix >= limits_.keepalive_s;
+  // How long the current image has been standing, as an obligation rather than a hint.
+  //
+  // `Due` is not permission to repaint if something else feels like it — it is an instruction
+  // to the main loop to repaint the *held* image from the copy on the card, on its own, with
+  // no server, no network and no command involved. Everything that could supply a new picture
+  // is allowed to be dead; the panel is damaged all the same. That is why the frame is
+  // persisted after every paint (see docs/epaper.md).
+  //
+  // `Critical` means the vendor's hard limit has passed and the panel is in the damage window
+  // now. Reaching it means a repaint was owed and did not happen — the card failed, or a
+  // physical gate below is refusing. Raise a fault; do not sit quietly.
+  Hold hold_state(const GuardInput &in) const {
+    if (in.now_unix < kEpochSane || ledger_.last_refresh_unix == 0) return Hold::Fresh;
+    const int64_t held = in.now_unix - ledger_.last_refresh_unix;
+    if (held >= limits_.hard_limit_s) return Hold::Critical;
+    if (held >= limits_.keepalive_s) return Hold::Due;
+    return Hold::Fresh;
   }
 
   const GuardLimits &limits() const { return limits_; }

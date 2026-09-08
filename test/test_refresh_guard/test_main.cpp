@@ -46,11 +46,11 @@ static void unchanged_content_waits_for_the_keepalive() {
   in.content_changed = false;
   in.now_unix = kNow + 3600;  // past the floor, nowhere near the keepalive
   TEST_ASSERT_TRUE(guard.evaluate(in) == Verdict::TooSoon);
-  TEST_ASSERT_FALSE(guard.keepalive_due(in));
+  TEST_ASSERT_TRUE(guard.hold_state(in) == Hold::Fresh);
 
   in.now_unix = kNow + 20 * 3600;
   TEST_ASSERT_TRUE(guard.evaluate(in) == Verdict::Allow);
-  TEST_ASSERT_TRUE(guard.keepalive_due(in));
+  TEST_ASSERT_TRUE(guard.hold_state(in) == Hold::Due);
 }
 
 // A backwards jump must read as "too soon", never as a very old last refresh that unlocks an
@@ -117,6 +117,50 @@ static void an_untrusted_clock_advances_only_the_odometer() {
   TEST_ASSERT_EQUAL_UINT16(0, ledger.day_count);
 }
 
+// The hold clock is what makes the keepalive an obligation rather than a hint: the main loop
+// repaints from the card on Due, and Critical means that did not happen and the panel is
+// taking damage now.
+static void the_hold_clock_escalates_from_fresh_to_due_to_critical() {
+  RefreshLedger ledger;
+  RefreshGuard guard(ledger);
+  auto in = ok_input();
+  guard.record(in);
+
+  in.now_unix = kNow + 20 * 3600 - 1;
+  TEST_ASSERT_TRUE(guard.hold_state(in) == Hold::Fresh);
+  in.now_unix = kNow + 20 * 3600;
+  TEST_ASSERT_TRUE(guard.hold_state(in) == Hold::Due);
+  in.now_unix = kNow + 24 * 3600 - 1;
+  TEST_ASSERT_TRUE(guard.hold_state(in) == Hold::Due);
+  in.now_unix = kNow + 24 * 3600;
+  TEST_ASSERT_TRUE(guard.hold_state(in) == Hold::Critical);
+}
+
+// A panel that has never been painted is not overdue. Without this a fresh board would report
+// Critical from its first boot and the fault would mean nothing.
+static void a_never_painted_panel_is_never_overdue() {
+  RefreshLedger ledger;
+  RefreshGuard guard(ledger);
+  auto in = ok_input(kNow + 100 * 3600);
+  TEST_ASSERT_TRUE(guard.hold_state(in) == Hold::Fresh);
+}
+
+// The obligation does not override the physical gates: refreshing outside the panel's rated
+// temperature is immediate harm, the hold limit is slow harm, and the immediate one wins. The
+// loop is expected to raise a fault rather than force it.
+static void a_due_repaint_still_defers_to_the_temperature_gate() {
+  RefreshLedger ledger;
+  RefreshGuard guard(ledger);
+  auto in = ok_input();
+  guard.record(in);
+
+  in.now_unix = kNow + 25 * 3600;
+  in.content_changed = false;
+  in.temp_c = 2;
+  TEST_ASSERT_TRUE(guard.hold_state(in) == Hold::Critical);
+  TEST_ASSERT_TRUE(guard.evaluate(in) == Verdict::TooCold);
+}
+
 static void the_daily_cap_locks_out_and_stays_locked() {
   RefreshLedger ledger;
   GuardLimits limits;
@@ -181,6 +225,9 @@ int main(int, char **) {
   RUN_TEST(nothing_refreshes_in_the_first_minute);
   RUN_TEST(an_untrusted_clock_buys_exactly_one_refresh);
   RUN_TEST(an_untrusted_clock_advances_only_the_odometer);
+  RUN_TEST(the_hold_clock_escalates_from_fresh_to_due_to_critical);
+  RUN_TEST(a_never_painted_panel_is_never_overdue);
+  RUN_TEST(a_due_repaint_still_defers_to_the_temperature_gate);
   RUN_TEST(the_daily_cap_locks_out_and_stays_locked);
   RUN_TEST(the_daily_window_rolls);
   RUN_TEST(the_odometer_only_goes_forward);
