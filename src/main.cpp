@@ -8,6 +8,7 @@
 #include <esp_chip_info.h>
 #include <esp_system.h>
 
+#include "build_info.h"
 #include "refresh_guard.h"
 
 // ACT, the green LED next to the panel connector. Not a generic LED_BUILTIN — this board
@@ -51,7 +52,7 @@ void setup() {
 
   Serial.println();
   Serial.println(F("=== ink-wall ==="));
-  Serial.printf("build     : %s %s\n", __DATE__, __TIME__);
+  Serial.printf("build     : %s\n", inkwall::build_stamp());
   Serial.printf("chip      : %s rev %d, %d core(s)\n",
                 ESP.getChipModel(), chip.revision, chip.cores);
   Serial.printf("cpu       : %u MHz\n", ESP.getCpuFreqMHz());

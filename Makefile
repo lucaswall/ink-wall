@@ -16,7 +16,7 @@ PORT ?=                                   # override: make upload PORT=/dev/cu.u
 SECONDS ?= 8
 PIOFLAGS := $(if $(PORT),--upload-port $(PORT),)
 
-.PHONY: help build test upload ota run log ports compiledb clean check
+.PHONY: help build test upload ota run log ports compiledb clean check stamp
 
 help:  ## Show this help
 	@echo "ink-wall — make targets"
@@ -28,20 +28,27 @@ help:  ## Show this help
 	@echo
 	@echo "Variables:  PORT=/dev/cu.usbmodemN   SECONDS=<n>   OTA_HOST=<host>"
 
-build:  ## Compile the firmware
+# The build stamp is __DATE__ __TIME__ in one translation unit, and nothing recompiles it on an
+# incremental build — so the banner would identify the image by whenever that file last happened
+# to change. Touching it is not enough: SCons decides by content hash, not mtime. Dropping the
+# object is. See include/build_info.h.
+stamp:
+	@rm -f .pio/build/*/src/build_info.cpp.o
+
+build: stamp ## Compile the firmware
 	pio run -e photopainter
 
 test:   ## Run the desktop unit tests — the guardian, without touching glass
 	pio test -e native
 
-upload: ## Compile and flash over USB
+upload: stamp ## Compile and flash over USB
 	@lsof $${PORT:-/dev/cu.usbmodem*} >/dev/null 2>&1 \
 		&& { echo "error: something is holding the serial port:"; lsof $${PORT:-/dev/cu.usbmodem*}; \
 		     echo "stop it first — PlatformIO will not, and the upload will fail with Errno 35"; \
 		     exit 1; } || true
 	pio run -e photopainter -t upload $(PIOFLAGS)
 
-ota:    ## Flash over WiFi: make ota OTA_HOST=<hostname-or-ip>
+ota: stamp ## Flash over WiFi: make ota OTA_HOST=<hostname-or-ip>
 	@test -n "$(OTA_HOST)" || { echo "error: set OTA_HOST=<hostname-or-ip>"; exit 1; }
 	@test -f include/secrets.h || { echo "error: include/secrets.h missing"; exit 1; }
 	OTA_HOST="$(OTA_HOST)" \

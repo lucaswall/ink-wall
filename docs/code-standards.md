@@ -40,45 +40,6 @@ than justify.
   nothing includes, `make` targets nothing runs, obsolete instructions in docs. A future
   agent cannot tell a deliberate leftover from an oversight, and will preserve both.
 
-## The web UI is load-bearing
-
-`/`, `/settings` and `/controls` are not debug output. They are opened standing in front of
-a shutter, one-handed, on a phone, sometimes to decide whether the bridge or the motor is the
-problem — and `/controls` is the only way the learned map is ever built. Treat their design
-with the same seriousness as the send path.
-
-**Constraints belong at the input.** A field must not accept what the device will refuse.
-`maxlength` on every text input, `min`/`max` on every number, and the limit visible *before*
-it is reached — a counter, not an error afterwards. A server-side check is the backstop, never
-the only guard.
-
-**Never silently alter what somebody typed.** Truncating a name to fit is worse than refusing
-it: the result still looks like a name, so nobody notices. Three controls were once cut to the
-same 23 characters and became indistinguishable. Refuse, say why, and say what the limit is.
-
-**Never redraw over an edit in progress.** A polled page must leave alone any field being
-typed into and any control being changed. Replace rows when the *set* of rows changes, not on
-every tick.
-
-**Design for the list being long.** Every screen here grows: twelve remotes, thirty-odd
-controls. One compact line per item, detail on demand, and never a form per row rendered all
-at once. If a page is unusable at the size the installation will actually reach, it does not
-work.
-
-**Order by what the person is doing.** During a naming walk the control just pressed is the
-one that matters, so it sorts first. Check the sort direction against real data — ages and
-timestamps sort opposite ways, and getting it backwards puts the wanted row last.
-
-**Confirm the irreversible, and nothing else.** Prog and Forget ask. Up, Down and Stop do not.
-A confirmation on a reversible action is noise that trains people to click through the ones
-that matter.
-
-**Say what to do, not what failed.** "The broker did not accept it — nothing was saved" beats
-a status code. If an action did not take effect, the page must not look as though it did.
-
-**Escape everything that came from somewhere else.** Names arrive from Home Assistant and from
-the form; both reach `innerHTML` and hand-built JSON. Escape at the emitter.
-
 ## Testing
 
 Logic that does not touch hardware is tested on the desktop, where a failure costs a
@@ -88,32 +49,35 @@ second instead of a flash cycle.
 make test          # pio test -e native
 ```
 
-**Write the test first.** For anything with a definable input and output — the frame
-codec, the pulse train, topic construction, state transitions — add the failing test,
-then the code.
+**Write the test first.** For anything with a definable input and output — the guardian's
+verdicts, the ledger's arithmetic, framebuffer packing, header validation, topic construction
+— add the failing test, then the code.
 
 The split that makes this work:
 
 | Where | What | Tested by |
 |---|---|---|
 | `include/*.h` | Pure logic, no Arduino headers, header-only | `pio test -e native` |
-| `lib/CC1101/` | The radio driver: SPI, registers | On hardware, by `make radio` |
-| `src/*.cpp` | Pins, peripherals, `Serial`, `WiFi`, MQTT | On hardware, by looking |
+| `src/*.cpp` | Pins, peripherals, `Serial`, `WiFi`, MQTT, the panel driver | On hardware, by looking |
 
 `pio test` does not build `src/` for the native environment, so anything under test must
 live in a header under `include/`. This is a constraint worth keeping: it forces the
 hardware-independent half of the codebase to stay hardware-independent.
 
-Some things cannot be unit tested and should not be faked: RTS is one-way and the motor
-reports nothing, so the only proof a command worked is that the shutter moved. Those
-checks are human.
+Some things cannot be unit tested and should not be faked: the only proof a refresh worked is
+that the picture on the panel is right, and looking costs a refresh out of a budget nobody can
+quantify. Those checks are human, they are rationed, and RULE 1 in `CLAUDE.md` says who
+performs them.
 
 ### The tests that are not really tests
 
-`test_topics` and `test_rolling_code` pin strings and addresses that a live installation
-depends on — Home Assistant entity ids and the record format. They are not describing the
-code, they are describing what must not change. Read `docs/somfy-rts.md` and the header
-comments before "fixing" one of them.
+`test_refresh_guard` pins the panel's safety envelope: the interval floor, the hold limits, the
+temperature gates, the boot-loop lockout, the clock-trust rule. It is not describing the code,
+it is describing what the hardware tolerates. A failure there is a claim that the panel's limits
+changed, which they did not. Read `docs/epaper.md` — including "How solid are these numbers" —
+before "fixing" one of them.
+
+The same will apply to `include/topics.h` once Home Assistant is keyed on it.
 
 ## Hardware code
 
