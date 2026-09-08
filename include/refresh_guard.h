@@ -108,10 +108,11 @@ class RefreshGuard {
   // How long the current image has been standing, as an obligation rather than a hint.
   //
   // `Due` is not permission to repaint if something else feels like it — it is an instruction
-  // to the main loop to repaint the *held* image from the copy on the card, on its own, with
-  // no server, no network and no command involved. Everything that could supply a new picture
-  // is allowed to be dead; the panel is damaged all the same. That is why the frame is
-  // persisted after every paint (see docs/epaper.md).
+  // to the main loop to repaint the *held* image from the copy in flash, on its own, with no
+  // server, no network, no TF card and no command involved. Everything that could supply a new
+  // picture is allowed to be dead; the panel is damaged all the same. That is why the frame is
+  // persisted after every paint, and why it is persisted somewhere soldered down
+  // (see docs/epaper.md).
   //
   // `Critical` means the vendor's hard limit has passed and the panel is in the damage window
   // now. Reaching it means a repaint was owed and did not happen — the card failed, or a

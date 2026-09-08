@@ -107,6 +107,7 @@ no path around it exists.
   firmware knows about the panel.
 
 **The server owes no keepalive.** The 20-hour repaint is the firmware's obligation and the
-firmware's alone, performed from `held.bin` on the card with nothing on the network involved —
+firmware's alone, performed from a copy of the frame held in its own flash partition, with
+nothing on the network involved —
 see `docs/epaper.md`. A server-side keepalive would be a second owner of one rule, and the
 failure it is meant to cover is precisely the one where the server is not there.

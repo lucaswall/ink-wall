@@ -21,6 +21,15 @@ For the panel itself — limits, registers, framebuffer format — see `docs/epa
 The audio path is present and unused. It is capable hardware — a full-duplex voice satellite
 — but voice belongs to a different device and a different project; see `docs/roadmap.md`.
 
+**The TF card is unused too, and that is deliberate.** It is vendor-firmware infrastructure:
+the stock image keeps its web assets, its sample photos and its configuration there. Our
+firmware pulls pictures over WiFi and holds its safety copy in flash, so nothing we run
+depends on a card being present — which matters, because the card is removable and a
+protection that a fingernail can defeat is not one.
+
+Leave the card in the frame with its contents intact anyway. It is half of the route back to
+the factory image, which is the only known-good state this device has.
+
 ## Pin map
 
 **Always reason in GPIO numbers.** Nothing here is silkscreened with a `Dn`, and every

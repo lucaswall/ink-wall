@@ -91,15 +91,30 @@ covers every case without touching glass.
 
    So the firmware repaints **on its own, unprompted, from its own copy**:
 
-   - After every successful paint, the packed framebuffer is written to the TF card
-     (`/inkwall/held.bin`, 192,000 bytes). That file is the only thing standing between a
-     dead server and a burned panel, and writing it is part of the paint, not a follow-up.
+   - After every successful paint, the packed framebuffer is written to **flash**, in its own
+     data partition (`held`, 192,000 bytes). Writing it is part of the paint, not a follow-up.
    - `RefreshGuard::hold_state()` returns `Due` at 20 h. The main loop must then repaint from
-     `held.bin` with no network involved. 20 h leaves four hours of slack under the vendor's
+     that copy with no network involved. 20 h leaves four hours of slack under the vendor's
      limit — enough for a stuck loop to recover on its own, and enough to retry the repaint if
      the first attempt fails.
    - `Critical` at 24 h means the repaint was owed and did not happen. Raise a fault; never
      sit quietly.
+
+   **Flash, not the TF card.** The card is removable, optional, and vendor-firmware
+   infrastructure — our firmware has no other use for it. A mitigation that stops working when
+   somebody pops the card out with a fingernail is not a mitigation. Flash is soldered, always
+   present, and at roughly 24 writes a day a 100k-cycle endurance figure is measured in
+   decades. The exact partition table lands with rung 5.
+
+   **The ladder, when the repaint cannot happen as intended:**
+
+   1. Repaint the held frame from flash. This is the normal path and needs nothing else alive.
+   2. If that read fails — corrupt partition, bad CRC — **clear the panel to white.** White is
+      the vendor's own documented safe state for an idle panel, it removes the burn risk, and
+      it is unmistakably wrong to look at, which is the point: a blank frame gets reported by
+      whoever walks past it. Raise a fault.
+   3. If a physical gate is refusing (too cold, locked out, settling), do neither. Escalate and
+      wait. Immediate harm outranks slow harm.
 
    **When the obligation meets a physical gate, the gate wins.** A repaint below 5 °C is
    immediate harm and the hold limit is slow harm, so `Due` does not override the temperature
