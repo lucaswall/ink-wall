@@ -16,7 +16,7 @@ For the panel itself — limits, registers, framebuffer format — see `docs/epa
 | Environment | SHTC3 | Temperature and humidity — the guardian's temperature gate reads this |
 | Audio in | ES7210 | Four-channel ADC on a dual analog microphone array, with an AEC reference channel |
 | Audio out | ES8311 → NS4150B | Drives an 8 Ω 2 W speaker on a header |
-| Storage | TF slot | 4-bit SDMMC, FAT32 |
+| Storage | TF slot | microSD, 4-bit SDMMC, FAT32. "TF" is TransFlash, the pre-2005 name for microSD; the board is silkscreened `TF-CARD` and the vendor's docs use it throughout, so this one does too |
 
 The audio path is present and unused. It is capable hardware — a full-duplex voice satellite
 — but voice belongs to a different device and a different project; see `docs/roadmap.md`.
