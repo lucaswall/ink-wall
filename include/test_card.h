@@ -1,13 +1,13 @@
 #pragma once
-// The image the frame paints when it has nothing of its own: first light at rung 5, and the
-// fallback when the held frame in flash is missing or fails its CRC.
+// The image the frame paints when it has nothing of its own: first light, and the fallback
+// when the held frame in flash is missing or fails its CRC.
 //
 // Drawn rather than stored: RULE 0 forbids images in this repository, and a stored placeholder
 // could only ever say "something painted". Every element below exists to make one class of
 // rendering bug visible across a room with no instrument.
 //
-// Never painted automatically at boot — a freshly flashed image never refreshes on boot
-// (RULE 1). It is painted when something explicitly asks.
+// Painted through the guardian like any other frame. A boot that finds it already on the
+// glass leaves it there (RULE 1).
 //
 //   Six colour bars      every palette entry reaches the panel, and the nibble values map to
 //                        the colours we think they do. A swapped index shows as wrong bars.
@@ -39,8 +39,8 @@ enum Colour : uint8_t {
 };
 
 // Which way the panel is rotated inside the frame. Two mappings are possible and the ribbon
-// decides which; there is no way to know from here. Rung 5 settles it by painting the card and
-// looking at where the corner block lands — that is what the block is for. If it comes up
+// decides which; there is no way to know from here. First light settles it by painting the
+// card and looking at where the corner block lands — that is what the block is for. If it comes up
 // bottom-right, flip this.
 constexpr bool kRotateCW = true;
 

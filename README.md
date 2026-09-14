@@ -20,8 +20,9 @@ when the network is, sensors, OTA updates, and a Home Assistant surface.
 
 ## Status
 
-Early. The desktop-testable parts are written and pinned by tests; nothing has been flashed to
-the board yet. `docs/roadmap.md` has the rungs and which are done.
+Early. The base firmware — the guardian, the NVS ledger, the panel driver, and the test card
+as its picture — is written, builds, and is pinned by desktop tests; it has not yet run on the
+board. `docs/roadmap.md` has the rungs and which are done.
 
 ## Build
 
@@ -47,6 +48,7 @@ include/                   pure logic, header-only, tested on the desktop
   refresh_guard.h            when a repaint is allowed, and when one is owed
   refresh_ledger.h           the panel's service record
   test_card.h                the frame's own image, and the panel coordinate mapping
+  crc.h                      frame and sensor checksums
 test/                      desktop tests for the above
 docs/hardware.md           the board: chips, pin map, headers
 docs/epaper.md             the panel: limits, registers, framebuffer format

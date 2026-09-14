@@ -54,9 +54,10 @@ The panel cannot be replaced separately from the frame, E Ink publishes no cycle
 for it, and its manual lists reliability as *TBD*. A build-flash-observe loop is the shape that
 turns into a refresh loop, and unlike a compile error this one is not undoable.
 
-**What is safe.** `make build`, `make upload`, `make ota`, `make test`, `make log`,
-`make check`. Flashing paints nothing. Reading state is safe: the serial banner, the MQTT
-state topics, the HTTP status endpoint, the NVS ledger.
+**What is safe.** `make build`, `make test`, `make log`, `make check`. `make upload` and
+`make ota` are safe for an image whose picture the panel already shows — the banner's `card`
+line says which. Reading state is safe: the serial banner, the MQTT state topics, the HTTP
+status endpoint, the NVS ledger.
 
 **What is forbidden.**
 
@@ -66,12 +67,16 @@ state topics, the HTTP status endpoint, the NVS ledger.
   microseconds without touching glass; that is what `test/` is for
 - `pio run -t erase`, `esptool erase_flash`, or anything else that wipes NVS — it takes the
   refresh ledger with it. There is deliberately no `make erase` target
-- Leaving a build flashed that refreshes on boot. See the invariant below
+- Flashing an image whose picture differs from the one on the glass — the first flash onto a
+  board, or any change to `include/test_card.h` — without handing it over. That boot repaints
+  within minutes, through the guardian, by design
 
-**The invariant that makes iteration safe:** *a freshly flashed image never refreshes on
-boot.* The panel keeps whatever it is showing until a refresh is explicitly requested and
-the guardian allows it. Never remove this. It is what lets an agent flash fifty times in an
-afternoon without consuming fifty refreshes.
+**The invariant that makes iteration safe:** *a reflash never repaints what the panel
+already shows.* The CRC of the painted frame is kept in NVS beside the ledger, so a boot that
+would paint the same frame waits for the keepalive; and without a trusted clock, uptime stands
+in for one, so a reboot restarts the interval floor and the keepalive rather than clearing
+them. Never remove this. It is what lets an agent flash fifty times in an afternoon without
+consuming fifty refreshes.
 
 **Hand the refresh over.** When a step needs the panel to actually repaint, write down the
 exact command, what should appear, and what to look for — then ask the person at the
@@ -87,7 +92,8 @@ keyboard to run it and report back. Verification by eye is theirs.
    forward.** Erasing flash resets the rate limiter to "never refreshed" and loses the
    panel's service history permanently — there is no second copy and it cannot be
    reconstructed. `include/refresh_ledger.h` states the rule; `test/test_refresh_guard/`
-   pins it.
+   pins it; the NVS namespace and key names in `src/ledger_store.cpp` are the record, and
+   renaming one is erasing it.
 2. **The MQTT topics, unique ids and device names** in `include/topics.h`, once Home
    Assistant is keyed on them. New topics may be added; existing ones are not free to
    change.

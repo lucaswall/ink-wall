@@ -20,19 +20,26 @@ constexpr int64_t kEpochSane = 1767225600;
 struct RefreshLedger {
   uint32_t odometer = 0;            // total refreshes over the panel's life, monotonic
   int64_t last_refresh_unix = 0;    // 0 = never refreshed; only ever set to a trusted clock
+  // Whether last_refresh_unix describes the most recent refresh. A refresh made without a
+  // trusted clock leaves the stamp behind, and an old stamp overstates how long the panel
+  // has been idle.
+  bool last_refresh_trusted = false;
   int64_t day_window_start = 0;     // start of the current 24 h counting window
   uint16_t day_count = 0;           // refreshes inside that window
   bool locked_out = false;          // tripped by the daily cap; only a human clears it
 
-  // Written after a refresh completes, before it is reported as successful: a crash between
-  // painting and recording must lose the image, never the count.
+  // Written before the refresh command is sent: a crash mid-refresh must lose the image,
+  // never the count.
   //
-  // `now_unix` must be trusted (see kEpochSane) — an untrusted clock advances the odometer
-  // and nothing else, because a window keyed on a wrong time is worse than no window.
+  // An untrusted clock (see kEpochSane) advances the odometer and disowns the stamp, and
+  // nothing else: a window keyed on a wrong time is worse than no window.
   void record(int64_t now_unix, uint16_t day_cap) {
     odometer++;
 
-    if (now_unix < kEpochSane) return;
+    if (now_unix < kEpochSane) {
+      last_refresh_trusted = false;
+      return;
+    }
 
     if (day_window_start == 0 || now_unix - day_window_start >= 86400) {
       day_window_start = now_unix;
@@ -42,6 +49,7 @@ struct RefreshLedger {
     if (day_count >= day_cap) locked_out = true;
 
     if (now_unix > last_refresh_unix) last_refresh_unix = now_unix;
+    last_refresh_trusted = true;
   }
 };
 

@@ -17,17 +17,16 @@ namespace inkwall {
 enum class Hold {
   Fresh,      // inside the keepalive window; nothing owed
   Due,        // the firmware must repaint the held image itself, unprompted
-  Critical,   // past the vendor's hard limit — the panel is in the damage window now
+  Critical,   // past the vendor's limit: the repaint did not happen — a liveness fault
 };
 
 enum class Verdict {
   Allow,
-  TooSoon,          // inside the minimum interval
+  TooSoon,          // inside the minimum interval, or unchanged content before the keepalive
   TooCold,
   TooHot,
   NoTemperature,    // the sensor did not answer — refuse rather than guess
   SettlingAfterBoot,
-  UntrustedClockUsed,  // one refresh per boot already spent while the clock is unset
   LockedOut,        // daily cap tripped; a human clears it
 };
 
@@ -60,7 +59,7 @@ struct GuardInput {
   int64_t uptime_s;        // monotonic since boot
   int16_t temp_c;
   bool temp_valid;
-  bool content_changed;    // false = nothing new; only the keepalive can justify a repaint
+  bool content_changed;    // false = the panel already shows this; only the keepalive repaints
 };
 
 class RefreshGuard {
@@ -75,39 +74,33 @@ class RefreshGuard {
     if (!in.temp_valid) return Verdict::NoTemperature;
     if (in.temp_c < limits_.min_temp_c) return Verdict::TooCold;
     if (in.temp_c > limits_.max_temp_c) return Verdict::TooHot;
+    if (ledger_.odometer == 0) return Verdict::Allow;
 
-    // An unset clock cannot be compared against a stored timestamp, so the interval rule is
-    // unenforceable and every other guarantee here rests on it. Allow exactly one refresh
-    // per boot in that state: enough for the frame to come up showing something after a
-    // power cut, not enough for a reboot loop to cycle the panel.
-    if (in.now_unix < kEpochSane) {
-      return refreshed_this_boot_ ? Verdict::UntrustedClockUsed : Verdict::Allow;
+    // This boot's own refresh is timed by uptime alone, so no wall-clock jump can shorten it.
+    if (refreshed_this_boot_ && in.uptime_s - last_uptime_s_ < limits_.min_interval_s) {
+      return Verdict::TooSoon;
     }
-
-    if (ledger_.last_refresh_unix != 0) {
-      const int64_t since = in.now_unix - ledger_.last_refresh_unix;
-      // A clock that jumped backwards (NTP correction, a bad RTC read) makes `since`
-      // negative. Treat that as "too soon" rather than as a very old refresh: the ledger is
-      // the authority and it only moves forward.
-      if (since < limits_.min_interval_s) return Verdict::TooSoon;
-      if (!in.content_changed && since < limits_.keepalive_s) return Verdict::TooSoon;
-    }
-
+    // Negative when the clock went backwards, which reads as too soon: the ledger is the
+    // authority and it only moves forward.
+    const int64_t since = since_last(in);
+    if (since < limits_.min_interval_s) return Verdict::TooSoon;
+    if (!in.content_changed && since < limits_.keepalive_s) return Verdict::TooSoon;
     return Verdict::Allow;
   }
 
-  // Call after the panel has actually finished repainting, before reporting success.
+  // Call once the refresh is committed to, before the refresh command is sent.
   void record(const GuardInput &in) {
     refreshed_this_boot_ = true;
+    last_uptime_s_ = in.uptime_s;
     ledger_.record(in.now_unix, limits_.day_cap);
   }
 
-  // `Due` is an instruction, not permission: the main loop repaints the held frame from flash
+  // `Due` is an instruction, not permission: the main loop repaints what the panel holds,
   // unprompted, because everything that could supply a new picture is allowed to be dead.
   // `Critical` means that did not happen — raise a fault and leave the picture up.
   Hold hold_state(const GuardInput &in) const {
-    if (in.now_unix < kEpochSane || ledger_.last_refresh_unix == 0) return Hold::Fresh;
-    const int64_t held = in.now_unix - ledger_.last_refresh_unix;
+    if (ledger_.odometer == 0) return Hold::Fresh;
+    const int64_t held = since_last(in);
     if (held >= limits_.hard_limit_s) return Hold::Critical;
     if (held >= limits_.keepalive_s) return Hold::Due;
     return Hold::Fresh;
@@ -116,9 +109,51 @@ class RefreshGuard {
   const GuardLimits &limits() const { return limits_; }
 
  private:
+  // Seconds since the last refresh. Exact when a trusted clock stamped it and still reads
+  // trusted; otherwise uptime, which is a lower bound — the refresh happened during this boot
+  // or before it. Every error in the fallback is towards "too soon", never towards "overdue".
+  int64_t since_last(const GuardInput &in) const {
+    if (in.now_unix >= kEpochSane && ledger_.last_refresh_trusted) {
+      return in.now_unix - ledger_.last_refresh_unix;
+    }
+    return refreshed_this_boot_ ? in.uptime_s - last_uptime_s_ : in.uptime_s;
+  }
+
   RefreshLedger &ledger_;
   GuardLimits limits_;
   bool refreshed_this_boot_ = false;
+  int64_t last_uptime_s_ = 0;
 };
+
+// How long to leave a panel that failed to finish, after `failures` in a row: the floor,
+// doubling, capped at six hours. Never an immediate retry.
+inline int64_t busy_backoff_s(uint8_t failures) {
+  constexpr int64_t kCeiling = 6 * 3600;
+  if (failures == 0) return 0;
+  const int64_t s = int64_t{GuardLimits{}.min_interval_s} << (failures < 16 ? failures - 1 : 15);
+  return s < kCeiling ? s : kCeiling;
+}
+
+inline const char *verdict_name(Verdict v) {
+  switch (v) {
+    case Verdict::Allow:             return "allow";
+    case Verdict::TooSoon:           return "too soon";
+    case Verdict::TooCold:           return "too cold";
+    case Verdict::TooHot:            return "too hot";
+    case Verdict::NoTemperature:     return "no temperature";
+    case Verdict::SettlingAfterBoot: return "settling after boot";
+    case Verdict::LockedOut:         return "locked out";
+  }
+  return "?";
+}
+
+inline const char *hold_name(Hold h) {
+  switch (h) {
+    case Hold::Fresh:    return "fresh";
+    case Hold::Due:      return "due";
+    case Hold::Critical: return "CRITICAL";
+  }
+  return "?";
+}
 
 }  // namespace inkwall

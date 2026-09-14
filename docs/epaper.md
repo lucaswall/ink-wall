@@ -97,23 +97,29 @@ gaps have to be filled deliberately rather than inherited:
 Every repaint, without exception:
 
 ```
-guard.allow(now, temperature)   →  refused, with a reason, or permitted
-  hardware reset (RST low 20 ms, high, wait BUSY)
-  full init sequence
-  load framebuffer over SPI
+guard.evaluate(input)           →  refused, with a reason, or permitted
+  hardware reset (RST high 50 ms, low 20 ms, high 50 ms), wait BUSY
+  full init sequence, ending POWER_ON 0x04, wait BUSY
+  DATA_START    0x10   framebuffer over SPI
+guard.record(input)             →  ledger written to NVS; if the write fails, nothing refreshes
   POWER_ON      0x04   wait BUSY
   DISPLAY_REFRESH 0x12  wait BUSY   (~25 s)
   POWER_OFF     0x02   wait BUSY
-  DEEP_SLEEP    0x07
-guard.record(now)                →  ledger written to NVS before anything else
+  DEEP_SLEEP    0x07 A5
 ```
 
 The panel is initialised immediately before use and asleep immediately after, every time.
 There is no "keep it warm for the next one" — that is the prohibited state, and the init
-sequence costs well under a second against a 25-second refresh.
+sequence costs well under a second against a 25-second refresh. Init ends in `POWER_ON`
+because the vendor's does; what follows it is a 50 ms data load, not the long powered idle the
+precautions forbid.
 
-`guard.record()` writes the ledger **before** the refresh is reported as successful. A crash
-between refresh and record must lose the image, never the count.
+The ledger is written **before** the refresh command goes out. A crash mid-refresh loses the
+image, never the count; a refresh that then fails has still been counted, which is the right
+way to be wrong.
+
+At boot, before anything else touches the panel, the controller is reset and put into deep
+sleep. The firmware that ran before may have left it powered — the vendor's does.
 
 ## The guardian's rules
 
@@ -123,6 +129,12 @@ covers every case without touching glass.
 1. **Hard floor: 300 s** between refreshes, measured against a monotonic clock *and* the
    NVS-persisted timestamp, so a reboot cannot reset it. The vendor limit is 180 s; the extra
    is margin, and the operational setting is far slower than either.
+
+   The stamp is only as good as the clock that wrote it. Until a clock is trusted, **uptime
+   stands in for it**: the last refresh happened during this boot or before it, so uptime is a
+   lower bound on the time since. A reboot therefore restarts the floor and the keepalive
+   rather than clearing them, and every error runs towards "too soon", never towards
+   "overdue". The stamp is used only while it describes the most recent refresh.
 2. **Keepalive: 20 h, and the firmware does it itself.** This rule is **precautionary, not
    protective**, and it is worth being exact about that because two better-sounding
    justifications do not hold up.
@@ -162,6 +174,8 @@ covers every case without touching glass.
 
    - After every successful paint, the packed framebuffer is written to **flash**, in its own
      data partition (`held`, 192,000 bytes). Writing it is part of the paint, not a follow-up.
+     While the only picture is the test card, the firmware redraws the card instead; the
+     partition arrives with content.
    - `RefreshGuard::hold_state()` returns `Due` at 20 h. The main loop must then repaint from
      that copy with no network involved. 20 h leaves four hours of slack under the vendor's
      limit — enough for a stuck loop to recover on its own, and enough to retry the repaint if
@@ -174,7 +188,7 @@ covers every case without touching glass.
    infrastructure — our firmware has no other use for it. A mitigation that stops working when
    somebody pops the card out with a fingernail is not a mitigation. Flash is soldered, always
    present, and at roughly 24 writes a day a 100k-cycle endurance figure is measured in
-   decades. The exact partition table lands with rung 5.
+   decades. The exact partition table lands with content.
 
    **The ladder, when the repaint cannot happen as intended:**
 
@@ -196,13 +210,19 @@ covers every case without touching glass.
    somewhere to happen before damage starts.
 3. **Panel sleep is mandatory** — the sequence above. If init happens and no refresh follows
    within 30 s, sleep it anyway.
+
+   **What the panel shows is known.** The CRC32 of the last frame painted successfully is kept
+   in NVS beside the ledger, and "content changed" is that comparison. It is what lets a reflash
+   of the same picture spend nothing.
 4. **BUSY watchdog: 90 s.** On timeout: power off, sleep the panel, back off exponentially,
    report the fault. Never retry immediately.
 5. **Temperature gate: 5 → 45 °C** from the SHTC3, inside the panel's 0–50 °C spec with
    margin. Refuse and log outside it.
-6. **Boot-loop lockout.** Rolling counters in NVS: refuse everything above 12 refreshes in an
-   hour or 60 in a day, and stay refused until a human clears it. This is the one rule that
-   turns a firmware bug from a dead panel into an annoyance.
+6. **Boot-loop lockout.** Rolling counters in NVS: refuse everything above 60 refreshes in a
+   day — the floor already caps an hour at 12 — and stay refused until a human clears it. This
+   is the one rule that turns a firmware bug from a dead panel into an annoyance. The day
+   window needs a trusted clock; until one exists, the floor and the settle window are what
+   bound a reboot loop.
 7. **Odometer**, monotonic, in NVS, published as a sensor. See "Two things that must not
    change" in `CLAUDE.md`.
 8. **Clear to white** is a command, never automatic.

@@ -20,21 +20,24 @@ would satisfy it exists and compiles.
 
 | # | Rung | Done when |
 |---|---|---|
-| 1 | **Toolchain and console** | Board boots our image, banner prints chip/flash/PSRAM/reset over USB-serial-JTAG, ACT LED blinks. PSRAM reads 8 MB — a zero here means the build is wrong, not the board |
-| 2 | **The guardian** | Every limit in `docs/epaper.md` as pure logic with an injected clock, pinned by desktop tests. **Done** — 14 tests |
-| 3 | **The test card** | `include/test_card.h`. Carries the logical-portrait to panel-scan mapping, the most likely thing here to be silently wrong. **Done** — 7 tests |
-| 4 | **WiFi, time and OTA** | Station mode, NTP, `ArduinoOTA`, and `make ota` working against the frame on the shelf. The clock-trust rule the guardian implements gets exercised for real: what the frame does between power-on and the first NTP answer. **The handover** — one cable session for rungs 1 and 4, and everything after is flashed over the network |
-| 5 | **Sensors and power** | SHTC3 over I²C, so the temperature gate has a real input instead of a default. AXP2101 identified, battery and charge state readable. PCF85063 read and set |
-| 6 | **NVS ledger** | The ledger survives a power cut and a reflash. Verified by pulling power mid-life and reading the odometer back — the rung that has to be tested by being cruel to the board |
-| 7 | **The panel** | First light, painting the test card. It settles `kRotateCW` by where the corner block lands, proves all six colours reach the panel, and turns a nibble-packing error into a broken checkerboard. Also the init sequence, the busy watchdog and panel deep-sleep after every refresh. **The first rung that spends a real refresh — a human presses the button** |
-| 8 | **Content** | `GET /frame/current`, ETag handling, CRC validation, guarded repaint — the frame does its actual job. **With** the held frame written to its flash partition as part of every paint, and the autonomous 20 h repaint that reads it back. A frame that can paint but cannot repaint itself unattended is the failure the guard exists to prevent, so the two ship together |
-| 9 | **MQTT and Home Assistant** | State, health and the command surface from `docs/protocol.md`; discovery; the health topic wired into monitoring |
-| 10 | **Deep sleep** | Only if the frame is ever battery-powered. Mains-powered it earns nothing and costs responsiveness |
+| 1 | **The guardian** | Every limit in `docs/epaper.md` as pure logic with an injected clock, pinned by desktop tests. **Done** |
+| 2 | **The test card** | `include/test_card.h`. Carries the logical-portrait to panel-scan mapping, the most likely thing here to be silently wrong. **Done** |
+| 3 | **First light** | The base firmware, flashed once over USB: console banner, AXP2101 panel rail, SHTC3 temperature, the NVS ledger, the panel driver with its busy watchdog and deep sleep, and the guardian deciding every refresh. Done when, on the board: the banner reads 8 MB PSRAM, a PMIC, a loaded ledger and a temperature; the card paints once after the settle window; the corner block settles `kRotateCW`; all six colours and an intact checkerboard are visible; and a reflash afterwards reports the card already shown and paints nothing. **Spends the first real refresh — a human flashes it and looks** |
+| 4 | **WiFi, time and OTA** | Station mode, NTP, `ArduinoOTA`, and `make ota` working against the frame on the shelf. The clock-trust rule gets exercised for real: the ledger's wall-clock stamp and daily window start counting once NTP answers. **The handover** — one cable session for rungs 3 and 4, and everything after is flashed over the network |
+| 5 | **Power and clock** | AXP2101 battery and charge state readable. PCF85063 read, and set from NTP, so the clock is trusted from power-on rather than from the first NTP answer |
+| 6 | **Ledger under abuse** | The ledger survives a power cut mid-refresh and a reflash. Verified by pulling power and reading the odometer back — the rung that has to be tested by being cruel to the board |
+| 7 | **Content** | `GET /frame/current`, ETag handling, CRC validation, guarded repaint — the frame does its actual job. **With** the held frame written to its flash partition as part of every paint, and the autonomous 20 h repaint that reads it back. A frame that can paint but cannot repaint itself unattended is the failure the guard exists to prevent, so the two ship together |
+| 8 | **MQTT and Home Assistant** | State, health and the command surface from `docs/protocol.md`; discovery; the health topic wired into monitoring |
+| 9 | **Deep sleep** | Only if the frame is ever battery-powered. Mains-powered it earns nothing and costs responsiveness |
 
-**Why OTA is rung 4 and not rung 8.** It needs no panel, no sensors and no ledger — just WiFi
-and a partition table. Putting it early costs one cable session and buys every rung after it: the
-frame goes on its shelf, and development moves to the server that will run it. Debugging a
-display driver is much easier when reflashing does not mean fetching a laptop.
+**Why the guardian ships in the first flash.** A panel driver without the guard is a refresh
+loop waiting for a bug, and a guard with nothing to protect proves nothing on the board. So the
+first image that can paint is the one that decides when it may: it paints the card once, and
+from then on only the keepalive or a changed picture reaches the glass.
+
+**Why OTA is rung 4 and not later.** It needs no content and no MQTT — just WiFi and a partition
+table. Putting it early costs one cable session and buys every rung after it: the frame goes on
+its shelf, and development moves to the server that will run it.
 
 ## Not in scope
 
