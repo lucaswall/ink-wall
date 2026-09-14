@@ -12,11 +12,11 @@ The ESP32-S3's USB is the chip's own USB-serial-JTAG, not a UART bridge, which c
 things against the CH340 boards:
 
   * The USB device *is* the CPU. A reset — a reflash, a panic, a watchdog — detaches the
-    port and re-enumerates it a moment later, so a capture spanning one sees the read fail
-    rather than a gap in the output. That is the expected shape, not a fault.
+    port and re-enumerates it a moment later. The capture notes the drop, waits for the port
+    to come back and carries on, so one run can span a flash, a crash and the reboot after.
   * There is nothing to gain by pulsing DTR/RTS to force a banner: the reset that would
     produce it also drops the connection carrying it. This reads a running board and takes
-    whatever it says, so a board that booted an hour ago prints ticks, not a banner. To see
+    whatever it says, so a board that booted an hour ago prints status lines, not a banner. To see
     a banner, flash (`make run`) or power-cycle by hand.
 """
 
@@ -57,17 +57,26 @@ def import_serial():
     os.execv(python_exe, [python_exe, os.path.abspath(__file__)] + sys.argv[1:])
 
 
-def resolve_port(explicit):
+def find_port(explicit):
+    """None while the board is absent — it is mid-reset, or not plugged in yet."""
     if explicit:
-        return explicit
+        return explicit if os.path.exists(explicit) else None
     found = [p for pattern in PORT_GLOBS for p in sorted(glob.glob(pattern))]
-    if not found:
-        sys.exit("error: no board found. Expected USB-serial-JTAG at /dev/cu.usbmodem* "
-                 "(VID:PID 303a:1001); check `pio device list`. A board that just reset "
-                 "takes a moment to re-enumerate.")
     if len(found) > 1:
         sys.exit("error: several candidate ports, pass --port:\n  " + "\n  ".join(found))
-    return found[0]
+    return found[0] if found else None
+
+
+def open_port(serial, port, baud):
+    ser = serial.Serial()
+    ser.port, ser.baudrate, ser.timeout = port, baud, 0.2
+    # Held low. On USB-serial-JTAG these drive the chip's reset and boot-mode lines, and
+    # asserting either would reboot the board out from under the capture — and take the USB
+    # device with it, since the device is the chip.
+    ser.dtr = False
+    ser.rts = False
+    ser.open()
+    return ser
 
 
 def main():
@@ -83,7 +92,6 @@ def main():
 
     serial = import_serial()
     baud = args.baud
-    port = resolve_port(args.port)
 
     sink = None
     if args.out is not None:
@@ -95,20 +103,17 @@ def main():
         sink = open(path, "w", encoding="utf-8")
         print(f"# logging to {path}", file=sys.stderr)
 
-    print(f"# {port} @ {baud}", file=sys.stderr)
-
-    ser = serial.Serial()
-    ser.port, ser.baudrate, ser.timeout = port, baud, 0.2
-    # Held low. On USB-serial-JTAG these drive the chip's reset and boot-mode lines, and
-    # asserting either would reboot the board out from under the capture — and take the USB
-    # device with it, since the device is the chip.
-    ser.dtr = False
-    ser.rts = False
-    ser.open()
-
     start = time.time()
     deadline = start + args.seconds
     pending = b""
+    ser = None
+    waiting = False
+
+    def note(msg):
+        stamp = f"[{time.time() - start:7.3f}] " if args.timestamp else ""
+        print(f"# {stamp}{msg}", file=sys.stderr, flush=True)
+        if sink:
+            sink.write(f"# {stamp}{msg}\n")
 
     def emit(raw):
         # A capture that starts mid-line, or spans a reset, yields partial UTF-8. Decode
@@ -122,7 +127,31 @@ def main():
 
     try:
         while time.time() < deadline:
-            chunk = ser.read(4096)
+            if ser is None:
+                port = find_port(args.port)
+                try:
+                    ser = open_port(serial, port, baud) if port else None
+                except (serial.SerialException, OSError):
+                    ser = None
+                if ser is None:
+                    if not waiting:
+                        note("waiting for the board to enumerate")
+                        waiting = True
+                    time.sleep(0.2)
+                    continue
+                note(f"{port} @ {baud}")
+                waiting = False
+
+            try:
+                chunk = ser.read(4096)
+            except (serial.SerialException, OSError):
+                ser.close()
+                ser = None
+                if pending:
+                    emit(pending)
+                    pending = b""
+                note("port dropped (the chip reset); reopening")
+                continue
             if not chunk:
                 continue
             pending += chunk
@@ -132,7 +161,8 @@ def main():
     finally:
         if pending:
             emit(pending)
-        ser.close()
+        if ser:
+            ser.close()
         if sink:
             sink.close()
 

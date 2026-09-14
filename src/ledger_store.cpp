@@ -2,6 +2,8 @@
 
 #include <Preferences.h>
 
+#include "log.h"
+
 namespace inkwall::store {
 namespace {
 
@@ -12,29 +14,51 @@ bool open = false;
 
 bool load(RefreshLedger &ledger) {
   open = nvs.begin("ledger", false);
-  if (!open) return false;
+  if (!open) {
+    logline("ledger", "NVS namespace would not open");
+    return false;
+  }
   ledger.odometer = nvs.getUInt("odometer", 0);
   ledger.last_refresh_unix = nvs.getLong64("last_unix", 0);
   ledger.last_refresh_trusted = nvs.getBool("last_trusted", false);
   ledger.day_window_start = nvs.getLong64("day_start", 0);
   ledger.day_count = nvs.getUShort("day_count", 0);
   ledger.locked_out = nvs.getBool("locked", false);
+  logline("ledger",
+          "loaded: odometer %u, last_unix %lld (%s), day_start %lld, day_count %u, locked %s, "
+          "%u entries free",
+          (unsigned)ledger.odometer, (long long)ledger.last_refresh_unix,
+          ledger.last_refresh_trusted ? "trusted" : "not trusted",
+          (long long)ledger.day_window_start, ledger.day_count, ledger.locked_out ? "YES" : "no",
+          (unsigned)nvs.freeEntries());
   return true;
 }
 
 bool save(const RefreshLedger &ledger) {
   if (!open) return false;
-  if (nvs.getUInt("odometer", 0) > ledger.odometer) return false;
-  return nvs.putUInt("odometer", ledger.odometer) &&
-         nvs.putLong64("last_unix", ledger.last_refresh_unix) &&
-         nvs.putBool("last_trusted", ledger.last_refresh_trusted) &&
-         nvs.putLong64("day_start", ledger.day_window_start) &&
-         nvs.putUShort("day_count", ledger.day_count) &&
-         nvs.putBool("locked", ledger.locked_out);
+  const uint32_t stored = nvs.getUInt("odometer", 0);
+  if (stored > ledger.odometer) {
+    logline("ledger", "REFUSED: stored odometer %u is ahead of %u", (unsigned)stored,
+            (unsigned)ledger.odometer);
+    return false;
+  }
+  const bool ok = nvs.putUInt("odometer", ledger.odometer) &&
+                  nvs.putLong64("last_unix", ledger.last_refresh_unix) &&
+                  nvs.putBool("last_trusted", ledger.last_refresh_trusted) &&
+                  nvs.putLong64("day_start", ledger.day_window_start) &&
+                  nvs.putUShort("day_count", ledger.day_count) &&
+                  nvs.putBool("locked", ledger.locked_out);
+  logline("ledger", "%s: odometer %u, day_count %u, locked %s", ok ? "saved" : "WRITE FAILED",
+          (unsigned)ledger.odometer, ledger.day_count, ledger.locked_out ? "YES" : "no");
+  return ok;
 }
 
 uint32_t shown() { return open ? nvs.getUInt("shown_crc", 0) : 0; }
 
-bool set_shown(uint32_t crc) { return open && nvs.putUInt("shown_crc", crc); }
+bool set_shown(uint32_t crc) {
+  const bool ok = open && nvs.putUInt("shown_crc", crc);
+  logline("ledger", "shown crc %08x %s", (unsigned)crc, ok ? "saved" : "WRITE FAILED");
+  return ok;
+}
 
 }  // namespace inkwall::store

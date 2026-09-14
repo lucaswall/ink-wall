@@ -108,7 +108,6 @@ class RefreshGuard {
 
   const GuardLimits &limits() const { return limits_; }
 
- private:
   // Seconds since the last refresh. Exact when a trusted clock stamped it and still reads
   // trusted; otherwise uptime, which is a lower bound — the refresh happened during this boot
   // or before it. Every error in the fallback is towards "too soon", never towards "overdue".
@@ -119,6 +118,7 @@ class RefreshGuard {
     return refreshed_this_boot_ ? in.uptime_s - last_uptime_s_ : in.uptime_s;
   }
 
+ private:
   RefreshLedger &ledger_;
   GuardLimits limits_;
   bool refreshed_this_boot_ = false;
