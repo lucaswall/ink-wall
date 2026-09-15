@@ -13,7 +13,7 @@ static constexpr int64_t kNow = 1789000000;
 static constexpr int64_t kUnset = kEpochSane - 1;
 
 static GuardInput ok_input(int64_t now = kNow) {
-  return GuardInput{now, 3600, 22, true, true};
+  return GuardInput{now, 3600, 26, 22, true, true};
 }
 
 // Real time passes on both clocks at once.
@@ -337,6 +337,36 @@ static void a_refresh_after_a_long_uptime_clears_the_streak() {
   TEST_ASSERT_EQUAL_UINT8(0, ledger.early_refreshes);
 }
 
+// The sensor reads warmer than the room. A cold room with a warm sensor is still too cold, and a
+// hot sensor in a mild room is still too hot: either reading out of range refuses.
+static void either_temperature_out_of_range_refuses() {
+  RefreshLedger ledger;
+  RefreshGuard guard(ledger);
+  auto in = ok_input();
+  in.temp_c = 8;
+  in.room_temp_c = 4;
+  TEST_ASSERT_TRUE(guard.evaluate(in) == Verdict::TooCold);
+  in.temp_c = 46;
+  in.room_temp_c = 42;
+  TEST_ASSERT_TRUE(guard.evaluate(in) == Verdict::TooHot);
+  in.temp_c = 44;
+  in.room_temp_c = 40;
+  TEST_ASSERT_TRUE(guard.evaluate(in) == Verdict::Allow);
+}
+
+static void wait_is_the_longest_time_refusal_left() {
+  RefreshLedger ledger;
+  RefreshGuard guard(ledger);
+  auto boot = ok_input();
+  boot.uptime_s = 10;
+  TEST_ASSERT_EQUAL_INT64(50, guard.wait_s(boot));
+  auto in = ok_input();
+  TEST_ASSERT_EQUAL_INT64(0, guard.wait_s(in));
+  guard.record(in);
+  TEST_ASSERT_EQUAL_INT64(200, guard.wait_s(later(in, 100)));
+  TEST_ASSERT_EQUAL_INT64(0, guard.wait_s(later(in, 300)));
+}
+
 static void the_odometer_only_goes_forward() {
   RefreshLedger ledger;
   RefreshGuard guard(ledger);
@@ -386,6 +416,8 @@ int main(int, char **) {
   RUN_TEST(a_day_window_opened_in_the_future_restarts);
   RUN_TEST(a_streak_of_early_refreshes_brakes_the_next_boot);
   RUN_TEST(a_refresh_after_a_long_uptime_clears_the_streak);
+  RUN_TEST(either_temperature_out_of_range_refuses);
+  RUN_TEST(wait_is_the_longest_time_refusal_left);
   RUN_TEST(the_odometer_only_goes_forward);
   RUN_TEST(a_stuck_panel_backs_off_exponentially_to_a_ceiling);
   return UNITY_END();

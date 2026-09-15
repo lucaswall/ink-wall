@@ -1,38 +1,67 @@
 # The wire contract
 
-**Nothing here is implemented yet.** This is the contract the firmware and the image server
-are both built against, written down first so the two can be built in either order. See
-`docs/roadmap.md` for what actually exists.
+The contract the firmware and the image server are both built against. The server decides what
+is on the wall and when; the frame decides whether the panel may repaint.
 
-## The device pulls
-
-The frame fetches; the server never pushes. Pull is the right shape here for three reasons:
-the server can restart without the frame noticing, nothing needs inbound reachability to a
-device that lives on a shelf and may be unplugged, and — the one that matters — **the device
-stays the authority on when a repaint is safe.** A server that could push would be a server
-that could defeat the guardian.
+## The server pushes
 
 ```
-GET /frame/current
-If-None-Match: "<etag of the image currently displayed>"
+PUT /frame
+Authorization: Bearer <PUSH_TOKEN>
+X-Frame-Label: Edinburgh · United Kingdom · Aug 2026
+Content-Type: application/octet-stream
+<16-byte header><192000 bytes of packed framebuffer>
 
-304 Not Modified        nothing new; the frame goes back to sleep
-200 OK                  a new image
-  ETag: "<opaque>"
-  Content-Type: application/octet-stream
-  <16-byte header><192000 bytes of packed framebuffer>
+200 OK            {"result":"accepted","crc":"3898f52d","on_glass":false}
+400 Bad Request   {"result":"bad frame: payload CRC mismatch"}
+401 Unauthorized  {"result":"unauthorized"}
+413 Too Large     {"result":"too large"}
 ```
 
-The frame polls on its own schedule and applies the guardian to whatever comes back. A `200`
-is an *offer*, not an instruction: if the interval floor has not passed, the image is held
-and painted when it may be.
+**A pushed frame is an offer, not an instruction.** An accepted frame replaces the picture the
+frame holds in RAM, and the guardian decides when it reaches the glass: at once if the interval
+floor, the settle window and the temperature allow, later if not. The reply goes out before any
+paint, so the request never waits half a minute on the panel.
 
-**How the frame polls.** Every 15 minutes, and right after it joins the network, with the ETag
-of the picture it holds. A failure is retried after 1 minute, doubling up to that interval. A
-`200` lands in a separate buffer and is validated — length, magic, geometry, reserved field,
-CRC — before it replaces anything; one that fails is logged and ignored, so the frame keeps
-what it has. After a successful paint the picture is written to the `held` partition, and a
-boot starts from it (see `docs/epaper.md`).
+The body lands in its own buffer and is checked — token, length, magic, geometry, reserved field,
+CRC — before it replaces anything; a failed check changes nothing the frame holds. The token is a
+shared secret in `secrets.h` and the server's configuration. An empty token accepts nothing. The
+content type must not be a form type: the web server streams only raw bodies into the buffer.
+
+The label is the photo's caption as the server names it, at most 95 bytes. The frame keeps it
+beside the shown CRC and reports it, so the status page and Home Assistant say which photo is on
+the wall rather than only a checksum. Pushing the frame already on the glass with a new label
+updates the label without a repaint.
+
+After a successful paint the picture is written to the `held` partition, and a boot starts from it
+(see `docs/epaper.md`). A frame that rebooted, or missed a push, shows what it holds until the
+server sends again.
+
+### What the server owes
+
+- **Reconciliation, not fire-and-forget.** A push can miss: the frame was rebooting, WiFi dropped,
+  the guardian refused. The server reads `/api/status` on its own cadence and sends again whenever
+  the frame neither shows (`shown_crc`) nor holds (`pending_crc`) the frame it wants. It never
+  retries sooner to get around a refusal.
+- Images already dithered to the six panel colours, cropped to **480 × 800 portrait**, and
+  rotated into panel scan order.
+- A crop window chosen for the subject, not the geometry. The source material here is
+  overwhelmingly 9:16 and ~20:9 phone stills — both narrower than the panel's 3:5 — so the
+  crop is almost always vertical, and on the 20:9 family it removes about a quarter of the
+  height. A centred quarter takes the head off a standing person. Bias the window with the
+  faces the pipeline has already found; what should go is sky and floor.
+- No white bars. When the subjects cannot fit a 3:5 crop, a landscape photo or a wide group,
+  the picture is padded with a darkened blur of itself rather than letterboxed. On this panel,
+  plain white bands read as a rendering fault.
+- No refresh limiting. The server offers images; it does not decide when the panel may repaint.
+  The guardian is the only limiter, because it is the only side that knows what the panel has
+  been through.
+
+**The server owes no keepalive.** The 20-hour repaint is the firmware's obligation and the
+firmware's alone, performed from a copy of the frame held in its own flash partition, with
+nothing on the network involved — see `docs/epaper.md`. A server-side keepalive would be a second
+owner of one rule, and the failure it is meant to cover is precisely the one where the server is
+not there.
 
 ### Orientation
 
@@ -76,79 +105,44 @@ offset  size  field
 
 The CRC is not paranoia about the network — TCP covers that. It is a guard against painting
 a truncated or misaligned buffer, which costs a refresh out of a budget nobody can replace.
-A header that does not validate is a discarded response, not a repaint.
+A header that does not validate is a refused upload, not a repaint.
 
 ## The frame's status page
 
-The frame serves its own page on port 80 as `http://ink-wall.local/`: what the guardian last
-decided and why, the ledger, the picture's CRC against the one on the glass, the network and
-the clock, and the recent log. It is how the frame is debugged once the USB cable is gone.
+The frame serves its own page on port 80 as `http://ink-wall.local/`: the photo on the glass and
+any photo waiting, what the guardian last decided and when it next may paint, the ledger, the room
+climate, uploads, the network, the clock, MQTT and the recent log. It is how the frame is debugged
+once the USB cable is gone.
 
 | Path | Returns |
 |---|---|
 | `GET /` | the page, self-contained, polling the three below every 5 s |
-| `GET /api/status` | JSON: verdict, hold, time since the last refresh, temperature, odometer, day count, lockout, image and on-glass CRC, painting enabled, backoff, WiFi, RSSI, clock, uptime, memory, reset reason |
+| `GET /api/status` | JSON: the picture (`shown_crc`, `held_crc`, `label`, `pending_crc`, `pending_label`, `paint_in_s`), the guard (`verdict`, `hold`, `since_last_s`, `keepalive_in_s`, `odometer`, `day_count`, `locked`, `painting_enabled`, `retry_in_s`), uploads (`last_upload`, `last_upload_from`, `uploads_accepted`, `uploads_rejected`), climate (`sensor_temp_c`, `sensor_humidity`, `warmth_c`, `room_temp_c`, `room_humidity`, `heat_index_c`, `since_paint_s`, `sensor_failures`), MQTT (`mqtt`, `mqtt_publish_age_s`, `mqtt_reconnects`), network, clock, uptime, memory, reset reason. A value with nothing to report is `null`, never absent |
 | `GET /log` | the last 64 console lines, oldest first, repeats collapsed |
 | `GET /errors` | the last 16 faults, kept apart so routine lines cannot evict them |
+| `PUT /frame` | the push above |
 
-It is read-only today. A paint holds the loop for about half a minute, during which the page
-waits.
-
-### Controls (designed, not built)
-
-`POST` handlers behind basic auth (`WEB_USER`/`WEB_PASSWORD` in `secrets.h`) and a same-origin
-check, served from a separate page so the open status page stays password-free. The rule that
-binds every other path binds these: nothing here makes the panel repaint except by asking the
-guardian, and nothing widens a limit.
-
-| Control | What it does | Why it is safe |
-|---|---|---|
-| Pull now | Makes the next pull due immediately | A new picture is still only an offer to the guardian |
-| Check now | Runs the guardian's evaluation now instead of at the next 30 s tick | Paints only on `allow`; it saves waiting, never a limit |
-| Clear lockout | Clears the daily-cap lockout; confirmed, and logged as a human act | The lockout exists for a human to clear; the ledger's counters are untouched |
-| Clear to white | Decommissioning: paints white before storage; confirmed | Goes through the guardian like any paint |
-
-No control changes `GuardLimits`, forces a refresh, or edits the ledger.
+The page is read-only. A paint holds the loop for about half a minute, during which requests
+wait.
 
 ## MQTT
 
-State and telemetry out, a small command surface in. Topics are fixed once Home Assistant is
-keyed on them — see "Two things that must not change" in `CLAUDE.md`.
+The frame is a Home Assistant device through MQTT discovery, with its own broker login.
+**Publish only**: the frame subscribes to nothing, because the authenticated push is its one
+input. Topics, unique ids and the device name are fixed once Home Assistant is keyed on them —
+see "Two things that are not free to change" in `CLAUDE.md`.
 
-| Topic | Direction | Retained | Payload |
-|---|---|---|---|
-| `inkwall/availability` | out | yes | `online` / `offline` (LWT) |
-| `inkwall/state` | out | yes | JSON: odometer, last refresh, current verdict, image etag, temperature, humidity, RSSI, uptime, lockout |
-| `inkwall/health` | out | yes | JSON: `ok` or a reason — the monitoring hook |
-| `inkwall/cmd/refresh` | in | no | force a poll now; **still subject to the guardian** |
-| `inkwall/cmd/clear` | in | no | clear the panel to white (decommissioning) |
-| `inkwall/cmd/unlock` | in | no | clear a daily-cap lockout; a deliberate human act |
+| Topic | Retained | Payload |
+|---|---|---|
+| `inkwall/availability` | yes | `online` / `offline` (last will) |
+| `inkwall/state` | yes | JSON: `refreshes`, `last_refresh` (ISO 8601 UTC or null), `verdict`, `hold`, `photo`, `rssi`, `uptime`; on change and every 5 minutes |
+| `inkwall/climate` | yes | JSON: `temperature`, `humidity`, `heat_index` for the room; every minute |
+| `homeassistant/sensor/ink_wall/<key>/config` | yes | discovery, one per sensor below |
 
-`cmd/refresh` cannot bypass the interval floor, and there is no command that can. A command
-that could would be a remote way to destroy the panel, and the guardian's whole value is that
-no path around it exists.
+Device `ink-wall`, identifier `ink_wall`. Sensors, with unique id `ink_wall_<key>`:
+`temperature`, `humidity`, `heat_index`, `refreshes`, `last_refresh`, `verdict` (Guard verdict),
+`hold`, `photo`, `rssi` and `uptime` (diagnostic). Entity ids follow, e.g.
+`sensor.ink_wall_temperature`.
 
-## What the server owes
-
-- Images already dithered to the six panel colours, cropped to **480 × 800 portrait**, and
-  rotated into panel scan order.
-- A crop window chosen for the subject, not the geometry. The source material here is
-  overwhelmingly 9:16 and ~20:9 phone stills — both narrower than the panel's 3:5 — so the
-  crop is almost always vertical, and on the 20:9 family it removes about a quarter of the
-  height. A centred quarter takes the head off a standing person. Bias the window with the
-  faces the pipeline has already found; what should go is sky and floor.
-- No white bars. When the subjects cannot fit a 3:5 crop, a landscape photo or a wide group,
-  the picture is padded with a darkened blur of itself rather than letterboxed. On this panel,
-  plain white bands read as a rendering fault.
-- A stable `ETag` per image, so an unchanged image is a `304` and costs nothing. The server
-  renders a new image on its own schedule and renders nothing when the photo and the render
-  settings are unchanged, so an `ETag` only changes when the picture does.
-- No refresh limiting. The server offers images; it does not decide when the panel may repaint.
-  The guardian is the only limiter, because it is the only side that knows what the panel has
-  been through.
-
-**The server owes no keepalive.** The 20-hour repaint is the firmware's obligation and the
-firmware's alone, performed from a copy of the frame held in its own flash partition, with
-nothing on the network involved —
-see `docs/epaper.md`. A server-side keepalive would be a second owner of one rule, and the
-failure it is meant to cover is precisely the one where the server is not there.
+The climate values are the room's, corrected from the sensor inside the frame by one constant
+(`include/climate.h`); the uncorrected readings stay on the status page.

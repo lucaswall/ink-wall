@@ -221,7 +221,10 @@ covers every case without touching glass.
 4. **BUSY watchdog: 90 s.** On timeout: power off, sleep the panel, back off exponentially,
    report the fault. Never retry immediately.
 5. **Temperature gate: 5 → 45 °C** from the SHTC3, inside the panel's 0–50 °C spec with
-   margin. Refuse and log outside it.
+   margin. Refuse and log outside it. The sensor sits inside the frame and reads warmer than the
+   room; the panel is somewhere between the two. The gate refuses when either the sensor's own
+   reading or the room estimate derived from it (`include/climate.h`) is out of range, so it is
+   never less cautious than gating on one of them.
 6. **Boot-loop lockout.** Rolling counters in NVS: refuse everything above 60 refreshes in a
    day — the floor already caps an hour at 12 — and stay refused until a human clears it. This
    is the one rule that turns a firmware bug from a dead panel into an annoyance. The day

@@ -1,5 +1,5 @@
 #pragma once
-// A pulled frame file (docs/protocol.md): a 16-byte header, then the packed framebuffer. It is
+// A frame file as the server pushes it (docs/protocol.md): a 16-byte header, then the packed framebuffer. It is
 // checked before it can reach the panel, because a truncated or misaligned buffer is still
 // 192,000 bytes of valid-looking nibbles, and painting it costs a refresh.
 //

@@ -21,33 +21,46 @@ h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:2px 16px}
 .grid div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--line);padding:4px 0}
 .grid span{color:var(--dim)}
+.grid b{text-align:right;overflow-wrap:anywhere}
 .ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
 pre{margin:0;white-space:pre-wrap;word-break:break-word;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;max-height:340px;overflow:auto}
 </style></head><body><main>
 <h1>ink-wall <span id="stale">connecting</span></h1>
+<div class="card"><h2>Picture</h2><div class="grid" id="picture"></div></div>
 <div class="card"><h2>Guard</h2><div class="grid" id="guard"></div></div>
-<div class="card"><h2>Picture and ledger</h2><div class="grid" id="panel"></div></div>
-<div class="card"><h2>Network and clock</h2><div class="grid" id="net"></div></div>
+<div class="card"><h2>Climate</h2><div class="grid" id="climate"></div></div>
+<div class="card"><h2>Uploads</h2><div class="grid" id="uploads"></div></div>
+<div class="card"><h2>Network, clock and MQTT</h2><div class="grid" id="net"></div></div>
 <div class="card"><h2>Device</h2><div class="grid" id="device"></div></div>
 <div class="card"><h2>Errors</h2><pre id="errors"></pre></div>
 <div class="card"><h2>Log</h2><pre id="log"></pre></div>
 </main><script>
 const $=id=>document.getElementById(id);
 function rows(el,items){el.replaceChildren(...items.map(([k,v,c])=>{const d=document.createElement("div"),a=document.createElement("span"),b=document.createElement("b");a.textContent=k;b.textContent=v;if(c)b.className=c;d.append(a,b);return d}))}
-const dur=s=>{s=Math.max(0,Math.floor(s));const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+"d ":"")+(d||h?h+"h ":"")+m+"m "+s%60+"s"};
+const dur=s=>{if(s===null||s===undefined)return"-";s=Math.max(0,Math.floor(s));const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+"d ":"")+(d||h?h+"h ":"")+m+"m "+s%60+"s"};
+const ago=s=>s===null||s===undefined?"never":dur(s)+" ago";
+const deg=v=>v===null?"no reading":v.toFixed(1)+" °C";
+const pct=v=>v===null?"no reading":v.toFixed(1)+" %";
 async function status(){
  try{
   const s=await (await fetch("/api/status",{cache:"no-store"})).json();
-  const onGlass=s.card_crc===s.shown_crc;
+  const waiting=s.pending_crc!==null;
+  rows($("picture"),[["on the glass",s.label||"(unknown)"],["frame on glass",s.shown_crc],
+   ["waiting to paint",waiting?(s.pending_label||"(no label)")+" · "+s.pending_crc:"nothing",waiting?"warn":"ok"],
+   ["waiting for",waiting?dur(s.pending_age_s):"-"],["paints in",waiting?(s.paint_in_s>0?dur(s.paint_in_s):"when the guard allows"):"-"],
+   ["loaded from",s.source],["held in flash",s.held_crc==="00000000"?"none":s.held_crc,s.held_crc==="00000000"?"warn":""]]);
   rows($("guard"),[["verdict",s.verdict||"not checked yet",s.verdict==="allow"?"ok":""],["hold",s.hold||"-",s.hold==="CRITICAL"?"bad":s.hold==="due"?"warn":""],
-   ["since last refresh",dur(s.since_last_s)],["temperature",s.temp_c===null?"no reading":s.temp_c+" °C",s.temp_c===null?"bad":""],
+   ["since last refresh",dur(s.since_last_s)],["keepalive in",dur(s.keepalive_in_s)],
+   ["refreshes (odometer)",s.odometer],["today",s.day_count],["lockout",s.locked?"LOCKED":"no",s.locked?"bad":"ok"],
    ["painting",s.painting_enabled?"enabled":"DISABLED",s.painting_enabled?"ok":"bad"],["backoff",s.retry_in_s>0?dur(s.retry_in_s):"none",s.retry_in_s>0?"warn":""]]);
-  rows($("panel"),[["image",s.card_crc+" from "+s.source],["on glass",s.shown_crc+(onGlass?" (same)":" (different)"),onGlass?"ok":"warn"],
-   ["held in flash",s.held_crc==="00000000"?"none":s.held_crc,s.held_crc==="00000000"?"warn":""],
-   ["last pull",s.last_pull||"not yet",/error|bad/.test(s.last_pull||"")?"bad":""],["pull failures",s.pull_failures,s.pull_failures?"warn":""],
-   ["refreshes (odometer)",s.odometer],["today",s.day_count],["lockout",s.locked?"LOCKED":"no",s.locked?"bad":"ok"]]);
+  rows($("climate"),[["room",deg(s.room_temp_c)],["humidity",pct(s.room_humidity)],["heat index",deg(s.heat_index_c)],
+   ["sensor (guard)",deg(s.sensor_temp_c),s.sensor_temp_c===null?"bad":""],["sensor humidity",pct(s.sensor_humidity)],
+   ["correction","−"+s.warmth_c.toFixed(1)+" °C"],["last paint",ago(s.since_paint_s)],["failed reads",s.sensor_failures,s.sensor_failures?"warn":""]]);
+  rows($("uploads"),[["last",s.last_upload||"none yet",s.last_upload&&s.last_upload!=="accepted"?"bad":""],["from",s.last_upload_from||"-"],
+   ["when",s.last_upload?ago(s.last_upload_age_s):"-"],["accepted",s.uploads_accepted],["rejected",s.uploads_rejected,s.uploads_rejected?"warn":""]]);
   rows($("net"),[["wifi",s.wifi?"up":"down",s.wifi?"ok":"bad"],["ip",s.ip||"-"],["signal",s.wifi?s.rssi+" dBm":"-"],
-   ["clock",s.clock_trusted?new Date(s.now_unix*1000).toISOString().replace("T"," ").slice(0,19)+" UTC":"not trusted yet",s.clock_trusted?"ok":"warn"]]);
+   ["clock",s.clock_trusted?new Date(s.now_unix*1000).toISOString().replace("T"," ").slice(0,19)+" UTC":"not trusted yet",s.clock_trusted?"ok":"warn"],
+   ["mqtt",s.mqtt,s.mqtt==="connected"?"ok":"warn"],["last publish",ago(s.mqtt_publish_age_s)],["reconnects",s.mqtt_reconnects]]);
   rows($("device"),[["build",s.build],["uptime",dur(s.uptime_s)],["reset",s.reset,/PANIC|WATCHDOG|BROWNOUT/.test(s.reset)?"bad":""],
    ["heap",s.heap+" B"],["psram free",s.psram_free+" B"],["errors logged",s.errors,s.errors?"warn":""]]);
   $("stale").textContent="updated "+new Date().toLocaleTimeString();$("stale").className="";

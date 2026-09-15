@@ -23,7 +23,7 @@ The audio path is present and unused. It is capable hardware — a full-duplex v
 
 **The TF card is unused too, and that is deliberate.** It is vendor-firmware infrastructure:
 the stock image keeps its web assets, its sample photos and its configuration there. Our
-firmware pulls pictures over WiFi and holds its safety copy in flash, so nothing we run
+firmware receives pictures over WiFi and holds its safety copy in flash, so nothing we run
 depends on a card being present — which matters, because the card is removable and a
 protection that a fingernail can defeat is not one.
 

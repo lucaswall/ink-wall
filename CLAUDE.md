@@ -1,7 +1,7 @@
 # ink-wall
 
-Firmware for a colour e-paper photo frame — a Waveshare ESP32-S3-PhotoPainter. It fetches a
-photograph from a server on the local network and paints it, once an hour, unattended.
+Firmware for a colour e-paper photo frame — a Waveshare ESP32-S3-PhotoPainter. A server on the
+local network pushes it a finished photograph, and it paints it through its guardian, unattended.
 
 The server does the picture work: choosing, cropping, dithering, rotating. The frame writes the
 finished framebuffer to the panel and keeps a copy so it is not helpless when the network is.

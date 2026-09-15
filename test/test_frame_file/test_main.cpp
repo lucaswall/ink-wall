@@ -1,4 +1,4 @@
-// A pulled frame is checked before it can reach the panel: a truncated or misaligned buffer
+// A pushed frame is checked before it can reach the panel: a truncated or misaligned buffer
 // would still be 192,000 bytes of valid-looking nibbles, and painting it costs a refresh.
 
 #include <unity.h>

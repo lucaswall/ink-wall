@@ -35,9 +35,6 @@ constexpr uint16_t kShtc3Sleep = 0xB098;
 constexpr uint16_t kShtc3IdMask = 0x083F;
 constexpr uint16_t kShtc3IdValue = 0x0807;
 
-// The vendor subtracts this from every SHTC3 reading: the board warms its own sensor.
-constexpr float kSelfHeatingC = 4.0f;
-
 // Wire's endTransmission codes: 2 address NACK, 3 data NACK, 4 other, 5 timeout.
 uint8_t probe(uint8_t addr) {
   Wire.beginTransmission(addr);
@@ -151,12 +148,14 @@ bool begin() {
   return true;
 }
 
-bool read_temperature(int16_t &celsius) {
+bool read_climate(float &celsius, float &humidity) {
   uint8_t b[6];
-  // Datasheet: 12.1 ms max for a normal-mode measurement.
+  // Datasheet: 12.1 ms max for a normal-mode measurement. Temperature word first, then humidity.
   if (!shtc3_query(kShtc3MeasureTempFirst, 20, b, 6, "measure")) return false;
-  const uint16_t raw = (b[0] << 8) | b[1];
-  celsius = static_cast<int16_t>(lround(-45.0f + 175.0f * raw / 65536.0f - kSelfHeatingC));
+  const uint16_t t = (b[0] << 8) | b[1];
+  const uint16_t rh = (b[3] << 8) | b[4];
+  celsius = -45.0f + 175.0f * t / 65536.0f;
+  humidity = 100.0f * rh / 65536.0f;
   return true;
 }
 

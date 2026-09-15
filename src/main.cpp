@@ -1,11 +1,11 @@
-// The frame's firmware: the guardian, the NVS ledger and the panel; the picture pulled from the
-// server, held in flash for the keepalive, with the test card as the fallback; WiFi, OTA, the wall
-// clock (NTP, kept in the RTC) and a read-only status page. Every refresh — first light, a new
-// picture, the keepalive — goes through RefreshGuard.
+// The frame's firmware: the guardian, the NVS ledger and the panel; the picture the server pushes,
+// held in flash for the keepalive, with the test card as the fallback; WiFi, OTA, the wall clock
+// (NTP, kept in the RTC), the room climate, MQTT to Home Assistant and a read-only status page.
+// Every refresh — first light, a new picture, the keepalive — goes through RefreshGuard.
 //
-// RULE 1's invariant, as this image keeps it: a reflash never repaints what the panel already
-// shows. The CRC of the painted frame lives beside the ledger, so a boot whose card is already
-// on the glass waits for the keepalive and spends nothing. That holds for OTA as much as USB.
+// A reflash never repaints what the panel already shows: the CRC of the painted frame lives beside
+// the ledger, so a boot whose picture is already on the glass waits for the keepalive and spends
+// nothing. That holds for OTA as much as USB.
 
 #include <Arduino.h>
 #include <esp_chip_info.h>
@@ -14,20 +14,22 @@
 
 #include <sys/time.h>
 
+#include <cmath>
 #include <cstring>
 #include <ctime>
 
 #include "board.h"
 #include "build_info.h"
+#include "climate.h"
 #include "crc.h"
-#include "fetch.h"
 #include "frame_file.h"
 #include "held.h"
 #include "ledger_store.h"
 #include "log.h"
+#include "mqtt.h"
 #include "net.h"
 #include "panel.h"
-#include "pull_schedule.h"
+#include "push_frame.h"
 #include "refresh_guard.h"
 #include "secrets.h"
 #include "test_card.h"
@@ -49,35 +51,51 @@ static constexpr int64_t kCheckS = 30;
 static constexpr int64_t kStatusS = 60;
 
 static constexpr size_t kFileBytes = kFrameHeaderBytes + kFrameBytes;
+static constexpr size_t kLabelLen = 96;
+static constexpr char kCardLabel[] = "test card";
 
 static RefreshLedger ledger;
 static RefreshGuard guard(ledger);
 // The picture as an IWF1 file (header + packed frame); `frame` points at its packed part.
 static uint8_t *file = nullptr;
-// A pull lands here first, so a failed or bad download never touches the picture.
+// An upload lands here first, so a bad or unauthorized one never touches the picture.
 static uint8_t *incoming = nullptr;
 static const uint8_t *frame = nullptr;
 static const char *source = "none";
 static uint32_t held_crc = 0;
-static PullSchedule puller;
-static char etag[48] = "";
-static const char *last_pull = nullptr;
-static uint32_t rtc_written_syncs = 0;
 static uint32_t frame_crc = 0;
 static uint32_t shown_crc = 0;
+static char frame_label[kLabelLen] = "";  // the loaded picture's
+static char shown_label[kLabelLen] = "";  // the glass's
+static int64_t frame_since_s = 0;
+static uint32_t rtc_written_syncs = 0;
 static bool rail_ok = false;
 static bool nvs_ok = false;
 static bool can_paint = false;
 
 static uint8_t failures = 0;
 static int64_t retry_after_s = 0;
-static int64_t last_check_s = 0;
+static int64_t last_check_s = -kCheckS;
 static int64_t last_status_s = 0;
+static int64_t last_paint_s = -1;
 // The last check, kept for the status page: re-reading the sensor per request would warm it.
 static bool checked = false;
 static GuardInput last_in{};
 static Verdict last_verdict = Verdict::Allow;
 static Hold last_hold = Hold::Fresh;
+
+static bool climate_valid = false;
+static float sensor_c = 0;
+static float sensor_rh = 0;
+static Climate climate{};
+static uint32_t sensor_failures = 0;
+
+static const char *last_upload = nullptr;
+static char last_upload_text[48] = "";
+static char last_upload_from[16] = "";
+static int64_t last_upload_s = 0;
+static uint32_t uploads_accepted = 0;
+static uint32_t uploads_rejected = 0;
 
 static uint32_t last_toggle = 0;
 static bool led_on = false;
@@ -107,16 +125,20 @@ static void status(const GuardInput &in, Verdict verdict, Hold hold) {
   if (in.uptime_s < retry_after_s) {
     snprintf(retry, sizeof retry, ", backoff %llds", (long long)(retry_after_s - in.uptime_s));
   }
+  char air[64] = "NO READING";
+  if (in.temp_valid) {
+    snprintf(air, sizeof air, "sensor %.1f C, room %.1f C %.0f%%", (double)sensor_c, (double)climate.room_c,
+             (double)climate.room_rh);
+  }
   logline("status",
-          "%s, hold %s, since last %llds, %d C%s, odometer %u, day %u%s, image %08x (%s) %s, "
-          "painting %s (rail %s, nvs %s, frame %s)%s, wifi %s, clock %s, heap %u",
-          verdict_name(verdict), hold_name(hold), (long long)guard.since_last(in), in.temp_c,
-          in.temp_valid ? "" : " (NO READING)", (unsigned)ledger.odometer, ledger.day_count,
-          ledger.locked_out ? " LOCKED OUT" : "", (unsigned)frame_crc, source,
-          in.content_changed ? "NOT on glass" : "on glass", can_paint ? "enabled" : "DISABLED",
-          rail_ok ? "ok" : "FAIL", nvs_ok ? "ok" : "FAIL", frame ? "ok" : "FAIL", retry,
-          net::connected() ? "up" : "down", net::clock_trusted() ? "trusted" : "unset",
-          (unsigned)ESP.getFreeHeap());
+          "%s, hold %s, since last %llds, %s, odometer %u, day %u%s, image %08x (%s) %s, "
+          "painting %s (rail %s, nvs %s, frame %s)%s, wifi %s, clock %s, mqtt %s, heap %u",
+          verdict_name(verdict), hold_name(hold), (long long)guard.since_last(in), air,
+          (unsigned)ledger.odometer, ledger.day_count, ledger.locked_out ? " LOCKED OUT" : "",
+          (unsigned)frame_crc, source, in.content_changed ? "NOT on glass" : "on glass",
+          can_paint ? "enabled" : "DISABLED", rail_ok ? "ok" : "FAIL", nvs_ok ? "ok" : "FAIL",
+          frame ? "ok" : "FAIL", retry, net::connected() ? "up" : "down",
+          net::clock_trusted() ? "trusted" : "unset", mqtt::state(), (unsigned)ESP.getFreeHeap());
 }
 
 static DeviceStatus snapshot() {
@@ -131,32 +153,61 @@ static DeviceStatus snapshot() {
   s.heap = ESP.getFreeHeap();
   s.psram_free = ESP.getFreePsram();
   s.reset = reset_reason_name(esp_reset_reason());
+
+  s.retry_in_s = retry_after_s > s.uptime_s ? retry_after_s - s.uptime_s : 0;
   if (checked) {
+    const int64_t drift = s.uptime_s - last_in.uptime_s;
     s.verdict = verdict_name(last_verdict);
     s.hold = hold_name(last_hold);
-    s.since_last_s = guard.since_last(last_in) + (s.uptime_s - last_in.uptime_s);
-    s.temp_c = last_in.temp_c;
-    s.temp_valid = last_in.temp_valid;
+    s.since_last_s = guard.since_last(last_in) + drift;
+    const int64_t keepalive = guard.limits().keepalive_s - s.since_last_s;
+    s.keepalive_in_s = keepalive > 0 ? keepalive : 0;
+    const int64_t wait = guard.wait_s(last_in) - drift;
+    s.paint_in_s = wait > s.retry_in_s ? wait : s.retry_in_s;
+    if (s.paint_in_s < 0) s.paint_in_s = 0;
   }
   s.odometer = ledger.odometer;
   s.day_count = ledger.day_count;
   s.locked = ledger.locked_out;
+  s.last_refresh_unix = ledger.last_refresh_trusted ? ledger.last_refresh_unix : 0;
+  s.painting_enabled = can_paint;
+
   s.card_crc = frame_crc;
   s.shown_crc = shown_crc;
-  s.painting_enabled = can_paint;
-  s.retry_in_s = retry_after_s > s.uptime_s ? retry_after_s - s.uptime_s : 0;
-  s.errors = error_ring().count();
-  s.source = source;
-  s.last_pull = last_pull;
-  s.pull_failures = puller.failures();
   s.held_crc = held_crc;
+  s.source = source;
+  s.label = shown_label;
+  s.pending = frame != nullptr && frame_crc != shown_crc;
+  s.pending_label = frame_label;
+  s.pending_age_s = s.uptime_s - frame_since_s;
+
+  s.last_upload = last_upload;
+  s.last_upload_from = last_upload ? last_upload_from : nullptr;
+  s.last_upload_age_s = s.uptime_s - last_upload_s;
+  s.uploads_accepted = uploads_accepted;
+  s.uploads_rejected = uploads_rejected;
+
+  s.climate_valid = climate_valid;
+  s.sensor_temp_c = sensor_c;
+  s.sensor_humidity = sensor_rh;
+  s.warmth_c = kSensorWarmthC;
+  s.room_temp_c = climate.room_c;
+  s.room_humidity = climate.room_rh;
+  s.heat_index_c = climate.heat_index_c;
+  s.since_paint_s = last_paint_s < 0 ? -1 : s.uptime_s - last_paint_s;
+  s.sensor_failures = sensor_failures;
+
+  s.mqtt = mqtt::state();
+  s.mqtt_publish_age_s = mqtt::publish_age_s();
+  s.mqtt_reconnects = mqtt::reconnects();
+  s.errors = error_ring().count();
   return s;
 }
 
 static void paint(const GuardInput &in, Hold hold) {
   const uint32_t start = millis();
-  logline("paint", "start: odometer %u, content %s, hold %s, %d C", (unsigned)ledger.odometer,
-          in.content_changed ? "changed" : "unchanged (keepalive)", hold_name(hold), in.temp_c);
+  logline("paint", "start: odometer %u, content %s, hold %s, sensor %d C, room %d C", (unsigned)ledger.odometer,
+          in.content_changed ? "changed" : "unchanged (keepalive)", hold_name(hold), in.temp_c, in.room_temp_c);
   digitalWrite(kLedAct, HIGH);
 
   bool ok = panel::load(frame);
@@ -183,6 +234,7 @@ static void paint(const GuardInput &in, Hold hold) {
   }
 
   failures = 0;
+  last_paint_s = uptime_s();
   logline("paint", "done in %u ms, odometer %u", (unsigned)(millis() - start),
           (unsigned)ledger.odometer);
 
@@ -201,34 +253,54 @@ static void paint(const GuardInput &in, Hold hold) {
   }
   // Remembered in RAM even if NVS refuses it: a failed write must not make this boot repaint
   // the same picture every five minutes.
+  if (frame_crc != shown_crc || strcmp(shown_label, frame_label) != 0) {
+    snprintf(shown_label, sizeof shown_label, "%s", frame_label);
+    store::set_label(shown_label);
+  }
   shown_crc = frame_crc;
   store::set_shown(frame_crc);
 }
 
-static void pull(int64_t up) {
-  const fetch::Outcome o = fetch::pull(IMAGE_URL, incoming, kFileBytes, etag, sizeof etag);
-  last_pull = fetch::result_name(o.result);
-  switch (o.result) {
-    case fetch::Result::NewFrame:
-      puller.success(up);
-      memcpy(file, incoming, kFileBytes);
-      frame_crc = o.crc;
-      source = "server";
-      logline("pull", "new frame %08x, %s", (unsigned)o.crc,
-              frame_crc == shown_crc ? "already on the glass" : "offered to the guard");
-      break;
-    case fetch::Result::NotModified:
-      puller.success(up);
-      logline("pull", "not modified");
-      break;
-    default:
-      puller.failure(up);
-      logerror("pull", "%s (http %d%s%s), retry in %llds", last_pull, o.http_status,
-               o.result == fetch::Result::BadFrame ? ", " : "",
-               o.result == fetch::Result::BadFrame ? frame_check_name(o.check) : "",
-               (long long)(puller.next_s() - up));
-      break;
+// PUT /frame. Runs inside the web server's handler, so it only validates and loads: the paint
+// happens in the loop, through the guard, after the reply has gone.
+static int on_push(const char *authorization, const char *label, const char *from, size_t len, bool overflowed,
+                   char *reply, size_t reply_len) {
+  const PushCheck p = check_push(authorization, PUSH_TOKEN, incoming, len, overflowed, kPanelW, kPanelH);
+  last_upload_s = uptime_s();
+  snprintf(last_upload_from, sizeof last_upload_from, "%s", from);
+  if (p.result != PushResult::Accepted) {
+    uploads_rejected++;
+    snprintf(last_upload_text, sizeof last_upload_text, "%s%s%s", push_result_name(p.result),
+             p.result == PushResult::BadFrame ? ": " : "", p.result == PushResult::BadFrame ? frame_check_name(p.check) : "");
+    last_upload = last_upload_text;
+    logerror("push", "from %s: %s (%u bytes)", from, last_upload_text, (unsigned)len);
+    snprintf(reply, reply_len, "{\"result\":\"%s\"}", last_upload_text);
+    return p.result == PushResult::Unauthorized ? 401 : p.result == PushResult::TooLarge ? 413 : 400;
   }
+
+  uploads_accepted++;
+  snprintf(last_upload_text, sizeof last_upload_text, "accepted");
+  last_upload = last_upload_text;
+  if (p.crc != frame_crc || strcmp(label, frame_label) != 0) {
+    memcpy(file, incoming, kFileBytes);
+    frame_crc = p.crc;
+    source = "server";
+    frame_since_s = last_upload_s;
+    snprintf(frame_label, sizeof frame_label, "%s", label);
+    // A label for the picture already on the glass is news without a repaint.
+    if (frame_crc == shown_crc && strcmp(shown_label, frame_label) != 0) {
+      snprintf(shown_label, sizeof shown_label, "%s", frame_label);
+      store::set_label(shown_label);
+    }
+  }
+  const bool on_glass = frame_crc == shown_crc;
+  logline("push", "from %s: frame %08x \"%s\", %s", from, (unsigned)frame_crc, frame_label,
+          on_glass ? "already on the glass" : "offered to the guard");
+  // The next loop pass checks the guard now instead of at the next 30 s tick.
+  last_check_s = uptime_s() - kCheckS;
+  snprintf(reply, reply_len, "{\"result\":\"accepted\",\"crc\":\"%08x\",\"on_glass\":%s}", (unsigned)frame_crc,
+           on_glass ? "true" : "false");
+  return 200;
 }
 
 void setup() {
@@ -281,6 +353,7 @@ void setup() {
   }
   nvs_ok = store::load(ledger);
   shown_crc = store::shown();
+  snprintf(shown_label, sizeof shown_label, "%s", store::label());
   file = static_cast<uint8_t *>(ps_malloc(kFileBytes));
   incoming = static_cast<uint8_t *>(ps_malloc(kFileBytes));
   if (file && incoming) {
@@ -289,31 +362,33 @@ void setup() {
       held_crc = read_le32(file + 8);
       frame_crc = held_crc;
       source = "held";
-      // The server's ETag is the payload CRC, so a pull of the same picture is a 304.
-      snprintf(etag, sizeof etag, "\"%08x\"", (unsigned)held_crc);
+      if (frame_crc == shown_crc) snprintf(frame_label, sizeof frame_label, "%s", shown_label);
     } else {
       draw_test_card(file + kFrameHeaderBytes);
       frame_crc = crc32(frame, kFrameBytes);
       source = "card";
+      snprintf(frame_label, sizeof frame_label, "%s", kCardLabel);
     }
   } else {
     logerror("boot", "no PSRAM for the %u-byte picture buffers", (unsigned)kFileBytes);
   }
   can_paint = rail_ok && nvs_ok && frame;
 
-  logline("image", "%08x from %s, panel shows %08x: %s", (unsigned)frame_crc, source,
+  logline("image", "%08x from %s \"%s\", panel shows %08x: %s", (unsigned)frame_crc, source, frame_label,
           (unsigned)shown_crc,
           frame_crc == shown_crc ? "already shown, keepalive only" : "paints when the guard allows");
   logline("boot", "painting %s; first guard check at %llds", can_paint ? "enabled" : "DISABLED",
           (long long)kCheckS);
 
   net::begin(kHostname, WIFI_SSID, WIFI_PASSWORD, OTA_PASSWORD);
-  web::begin(kHostname, snapshot);
+  web::begin(kHostname, snapshot, on_push, incoming, incoming ? kFileBytes : 0);
+  mqtt::begin(MQTT_HOST, MQTT_PORT, MQTT_USER, MQTT_PASSWORD, build_stamp(), snapshot);
 }
 
 void loop() {
   net::loop();  // before web: OTA starts mDNS, which the web server then advertises on
   web::loop();
+  mqtt::loop();
 
   const uint32_t now = millis();
   if (elapsed(now, last_toggle, kBlinkMs)) {
@@ -328,15 +403,21 @@ void loop() {
     rtc_written_syncs = net::ntp_syncs();
     if (board::write_clock(static_cast<int64_t>(time(nullptr)))) logline("rtc", "set from NTP");
   }
-  if (frame && net::connected() && puller.due(up)) pull(up);
 
   if (up - last_check_s < kCheckS) return;
   last_check_s = up;
 
-  int16_t temp = 0;
-  const bool temp_valid = board::read_temperature(temp);
-  const GuardInput in{static_cast<int64_t>(time(nullptr)), up, temp, temp_valid,
-                      frame_crc != shown_crc};
+  float t = 0, rh = 0;
+  climate_valid = board::read_climate(t, rh);
+  if (climate_valid) {
+    sensor_c = t;
+    sensor_rh = rh;
+    climate = room_climate(t, rh);
+  } else {
+    sensor_failures++;
+  }
+  const GuardInput in{static_cast<int64_t>(time(nullptr)), up, static_cast<int16_t>(lround(sensor_c)),
+                      static_cast<int16_t>(lround(climate.room_c)), climate_valid, frame_crc != shown_crc};
   const Verdict verdict = guard.evaluate(in);
   const Hold hold = guard.hold_state(in);
 

@@ -39,13 +39,13 @@ struct GuardLimits {
   int32_t min_interval_s = 300;
   // Insurance under an incomplete datasheet, not a defence against a demonstrated hazard —
   // see "How solid are these numbers" in docs/epaper.md. Four hours of slack under the
-  // vendor's recommendation, so a stuck pull loop can recover before the firmware acts alone.
+  // vendor's recommendation, so a stuck server can recover before the firmware acts alone.
   int32_t keepalive_s = 20 * 3600;
   // The vendor's recommended maximum. Crossing it means the repaint above did not happen: a
   // fault to report, never a threshold to act on for the first time.
   int32_t hard_limit_s = 24 * 3600;
   // Inside the panel's 0-50 C operating range with margin. The waveform is temperature
-  // compensated; outside the range it is simply wrong.
+  // compensated; outside the range it is simply wrong. Applied to both readings in GuardInput.
   int16_t min_temp_c = 5;
   int16_t max_temp_c = 45;
   // The 300 s floor already caps a day at 288. This catches sustained nonsense, not bursts.
@@ -67,7 +67,10 @@ struct GuardLimits {
 struct GuardInput {
   int64_t now_unix;        // wall clock; < kEpochSane means the clock is not yet trusted
   int64_t uptime_s;        // monotonic since boot
-  int16_t temp_c;
+  // The panel sits between the two: the sensor inside the frame reads warm, the room estimate
+  // cool. Refusing when either is out of range is never less cautious than gating on one.
+  int16_t temp_c;          // the sensor inside the frame, uncorrected
+  int16_t room_temp_c;     // the same reading corrected to the room (climate.h)
   bool temp_valid;
   bool content_changed;    // false = the panel already shows this; only the keepalive repaints
 };
@@ -85,8 +88,8 @@ class RefreshGuard {
       return Verdict::BootLoopBrake;
     }
     if (!in.temp_valid) return Verdict::NoTemperature;
-    if (in.temp_c < limits_.min_temp_c) return Verdict::TooCold;
-    if (in.temp_c > limits_.max_temp_c) return Verdict::TooHot;
+    if (in.temp_c < limits_.min_temp_c || in.room_temp_c < limits_.min_temp_c) return Verdict::TooCold;
+    if (in.temp_c > limits_.max_temp_c || in.room_temp_c > limits_.max_temp_c) return Verdict::TooHot;
     if (ledger_.odometer == 0) return Verdict::Allow;
 
     // This boot's own refresh is timed by uptime alone, so no wall-clock jump can shorten it.
@@ -120,6 +123,21 @@ class RefreshGuard {
   }
 
   const GuardLimits &limits() const { return limits_; }
+
+  // Seconds until the refusals that time alone clears — the settle window, the loop brake, the
+  // floor — have cleared. 0 when time is not what stands in the way. For showing when a waiting
+  // picture may paint, never for deciding: evaluate() decides.
+  int64_t wait_s(const GuardInput &in) const {
+    int64_t w = 0;
+    const auto at_least = [&w](int64_t s) { if (s > w) w = s; };
+    at_least(limits_.boot_settle_s - in.uptime_s);
+    if (ledger_.early_refreshes >= limits_.loop_streak) at_least(limits_.loop_settle_s - in.uptime_s);
+    if (ledger_.odometer > 0) {
+      if (refreshed_this_boot_) at_least(limits_.min_interval_s - (in.uptime_s - last_uptime_s_));
+      at_least(limits_.min_interval_s - since_last(in));
+    }
+    return w;
+  }
 
   // Seconds since the last refresh. Exact when a trusted clock stamped it and still reads
   // trusted; otherwise uptime, which is a lower bound — the refresh happened during this boot

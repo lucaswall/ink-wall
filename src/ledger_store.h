@@ -19,4 +19,8 @@ bool save(const RefreshLedger &ledger);
 uint32_t shown();
 bool set_shown(uint32_t crc);
 
+// The label of the photo on the glass, as the server named it; "" when none is known.
+const char *label();
+bool set_label(const char *label);
+
 }  // namespace inkwall::store

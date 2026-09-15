@@ -64,4 +64,19 @@ bool set_shown(uint32_t crc) {
   return ok;
 }
 
+const char *label() {
+  static char buf[96];
+  buf[0] = '\0';
+  // isKey first: the core logs an error for reading a key that was never written.
+  if (open && nvs.isKey("label")) nvs.getString("label", buf, sizeof buf);
+  return buf;
+}
+
+bool set_label(const char *label) {
+  // putString returns the bytes written, 0 on failure; an empty label writes one byte.
+  const bool ok = open && nvs.putString("label", label) > 0;
+  if (!ok) logline("ledger", "label WRITE FAILED");
+  return ok;
+}
+
 }  // namespace inkwall::store

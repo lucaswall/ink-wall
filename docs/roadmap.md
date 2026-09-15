@@ -3,14 +3,6 @@
 One rung at a time: verified on hardware and committed before the next one starts. A rung is
 not done because it compiles.
 
-## Where the picture comes from meanwhile
-
-The frame can already display images without any of this firmware. The vendor's Mode 2, in
-STA mode, accepts an upload over HTTP and paints it — which is how the image server gets
-built and exercised before there is anything of ours to run. That path enforces none of the
-panel's limits, so the server carries the whole safety burden while it is in use. It is a
-scaffold with a removal date, not a fallback.
-
 ## What "done" means here
 
 A rung is done when its **Done when** column is true **of the hardware**, not when code that
@@ -26,8 +18,8 @@ would satisfy it exists and compiles.
 | 4 | **WiFi, time and OTA** | Station mode, NTP, `ArduinoOTA`, and `make ota` working against the frame on the shelf, plus the read-only status page at `http://ink-wall.local/`. The clock-trust rule gets exercised for real: the ledger's wall-clock stamp and daily window start counting once NTP answers. Done when an OTA reflash of an unchanged image lands without repainting. **Done** |
 | 5 | **Power and clock** | AXP2101 battery and charge state readable. PCF85063 read, and set from NTP, so the clock is trusted from power-on rather than from the first NTP answer |
 | 6 | **Ledger under abuse** | The ledger survives a power cut mid-refresh and a reflash. Verified by pulling power and reading the odometer back — the rung that has to be tested by being cruel to the board |
-| 7 | **Content** | `GET /frame/current`, ETag handling, CRC validation, guarded repaint — the frame does its actual job. **With** the held frame written to its flash partition as part of every paint, and the autonomous 20 h repaint that reads it back. A frame that can paint but cannot repaint itself unattended is the failure the guard exists to prevent, so the two ship together |
-| 8 | **MQTT and Home Assistant** | State, health and the command surface from `docs/protocol.md`; discovery; the health topic wired into monitoring |
+| 7 | **Content** | `PUT /frame` from the server with a bearer token, CRC validation, guarded repaint — the frame does its actual job. **With** the held frame written to its flash partition as part of every paint, and the autonomous 20 h repaint that reads it back. A frame that can paint but cannot repaint itself unattended is the failure the guard exists to prevent, so the two ship together. The frame first pulled; the server now pushes, so one side owns what is on the wall. **Done** |
+| 8 | **MQTT and Home Assistant** | State, room climate and availability published with discovery (`docs/protocol.md`), wired into the health system through Home Assistant. Publish only: nothing commands the frame over MQTT, because the authenticated push is its one input |
 | 9 | **Deep sleep** | Only if the frame is ever battery-powered. Mains-powered it earns nothing and costs responsiveness |
 
 **Why the guardian ships in the first flash.** A panel driver without the guard is a refresh
