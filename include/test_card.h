@@ -39,10 +39,9 @@ enum Colour : uint8_t {
 };
 
 // Which way the panel is rotated inside the frame. Two mappings are possible and the ribbon
-// decides which; there is no way to know from here. First light settles it by painting the
-// card and looking at where the corner block lands — that is what the block is for. If it comes up
-// bottom-right, flip this.
-constexpr bool kRotateCW = true;
+// decides which; there is no way to know from here. First light settled it: with `true` the
+// corner block landed bottom-right.
+constexpr bool kRotateCW = false;
 
 // Logical portrait (x right, y down, origin top-left as a viewer sees it) -> packed panel
 // buffer. This mapping is the single most likely thing in the firmware to be silently wrong,
