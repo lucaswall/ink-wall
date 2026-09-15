@@ -148,7 +148,7 @@ To force download mode: power off (hold PWR 5 s), then hold BOOT and click PWR.
 | Find the port | `make ports` |
 | Build | `make build` |
 | Flash over USB | `make upload` |
-| Flash over WiFi | `make ota OTA_HOST=<name-or-ip>` |
+| Flash over WiFi | `make ota OTA_HOST=ink-wall.local` |
 | Flash, then read the banner | `make run` |
 | Unit tests (desktop) | `make test` |
 | Read serial (safe from a tool call) | `make log` |

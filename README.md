@@ -34,7 +34,7 @@ make test      # desktop tests, no board needed
 make build
 make upload    # USB; the port is /dev/cu.usbmodem* — this board has no CH340
 make run       # flash, then read the boot banner
-make ota OTA_HOST=<host>
+make ota OTA_HOST=ink-wall.local
 ```
 
 `make help` lists the rest. There is no `erase` target: erasing flash destroys the panel's
@@ -43,8 +43,16 @@ refresh ledger.
 ## Layout
 
 ```
-src/                       hardware — pins, peripherals, panel driver
+src/                       hardware — pins, peripherals, panel driver, WiFi/OTA, status page
 include/                   pure logic, header-only, tested on the desktop
+  log_buffer.h               the recent log lines the status page serves
+  status_json.h              the status document, escaped at the emitter
+  timing.h                   periodic work across the millis() rollover
+  frame_file.h               validates a pulled frame before it can reach the panel
+  pull_schedule.h            when the frame asks the server, and how it backs off
+  rtc_time.h                 the PCF85063's registers to and from unix time
+partitions.csv             the flash layout: the core's 16 MB table with a `held` frame partition
+  secrets.h.example          the credential names; copy to secrets.h (gitignored)
   refresh_guard.h            when a repaint is allowed, and when one is owed
   refresh_ledger.h           the panel's service record
   test_card.h                the frame's own image, and the panel coordinate mapping

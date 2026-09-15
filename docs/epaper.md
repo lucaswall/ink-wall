@@ -174,8 +174,9 @@ covers every case without touching glass.
 
    - After every successful paint, the packed framebuffer is written to **flash**, in its own
      data partition (`held`, 192,000 bytes). Writing it is part of the paint, not a follow-up.
-     While the only picture is the test card, the firmware redraws the card instead; the
-     partition arrives with content.
+     `partitions.csv` carries it (`held`, data subtype `0x40`, 256 KB), stored as the IWF1
+     file the server sent so it carries its own CRC. Boot loads it; the test card is the
+     fallback when it is missing or fails its CRC, and is never itself held.
    - `RefreshGuard::hold_state()` returns `Due` at 20 h. The main loop must then repaint from
      that copy with no network involved. 20 h leaves four hours of slack under the vendor's
      limit — enough for a stuck loop to recover on its own, and enough to retry the repaint if
@@ -188,7 +189,8 @@ covers every case without touching glass.
    infrastructure — our firmware has no other use for it. A mitigation that stops working when
    somebody pops the card out with a fingernail is not a mitigation. Flash is soldered, always
    present, and at roughly 24 writes a day a 100k-cycle endurance figure is measured in
-   decades. The exact partition table lands with content.
+   decades. The partition table is `partitions.csv`: the core's 16 MB layout, byte for byte
+   where it matters (`nvs` holds the ledger), with `held` in place of the unused SPIFFS.
 
    **The ladder, when the repaint cannot happen as intended:**
 

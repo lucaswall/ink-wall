@@ -27,6 +27,13 @@ The frame polls on its own schedule and applies the guardian to whatever comes b
 is an *offer*, not an instruction: if the interval floor has not passed, the image is held
 and painted when it may be.
 
+**How the frame polls.** Every 15 minutes, and right after it joins the network, with the ETag
+of the picture it holds. A failure is retried after 1 minute, doubling up to that interval. A
+`200` lands in a separate buffer and is validated — length, magic, geometry, reserved field,
+CRC — before it replaces anything; one that fails is logged and ignored, so the frame keeps
+what it has. After a successful paint the picture is written to the `held` partition, and a
+boot starts from it (see `docs/epaper.md`).
+
 ### Orientation
 
 **The frame stands in portrait.** That is a property of the hardware, not a preference: the
@@ -70,6 +77,38 @@ offset  size  field
 The CRC is not paranoia about the network — TCP covers that. It is a guard against painting
 a truncated or misaligned buffer, which costs a refresh out of a budget nobody can replace.
 A header that does not validate is a discarded response, not a repaint.
+
+## The frame's status page
+
+The frame serves its own page on port 80 as `http://ink-wall.local/`: what the guardian last
+decided and why, the ledger, the picture's CRC against the one on the glass, the network and
+the clock, and the recent log. It is how the frame is debugged once the USB cable is gone.
+
+| Path | Returns |
+|---|---|
+| `GET /` | the page, self-contained, polling the three below every 5 s |
+| `GET /api/status` | JSON: verdict, hold, time since the last refresh, temperature, odometer, day count, lockout, image and on-glass CRC, painting enabled, backoff, WiFi, RSSI, clock, uptime, memory, reset reason |
+| `GET /log` | the last 64 console lines, oldest first, repeats collapsed |
+| `GET /errors` | the last 16 faults, kept apart so routine lines cannot evict them |
+
+It is read-only today. A paint holds the loop for about half a minute, during which the page
+waits.
+
+### Controls (designed, not built)
+
+`POST` handlers behind basic auth (`WEB_USER`/`WEB_PASSWORD` in `secrets.h`) and a same-origin
+check, served from a separate page so the open status page stays password-free. The rule that
+binds every other path binds these: nothing here makes the panel repaint except by asking the
+guardian, and nothing widens a limit.
+
+| Control | What it does | Why it is safe |
+|---|---|---|
+| Pull now | Makes the next pull due immediately | A new picture is still only an offer to the guardian |
+| Check now | Runs the guardian's evaluation now instead of at the next 30 s tick | Paints only on `allow`; it saves waiting, never a limit |
+| Clear lockout | Clears the daily-cap lockout; confirmed, and logged as a human act | The lockout exists for a human to clear; the ledger's counters are untouched |
+| Clear to white | Decommissioning: paints white before storage; confirmed | Goes through the guardian like any paint |
+
+No control changes `GuardLimits`, forces a refresh, or edits the ledger.
 
 ## MQTT
 

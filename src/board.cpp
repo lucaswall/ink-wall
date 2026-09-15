@@ -7,6 +7,7 @@
 
 #include "crc.h"
 #include "log.h"
+#include "rtc_time.h"
 
 namespace inkwall::board {
 namespace {
@@ -15,6 +16,8 @@ constexpr uint8_t kSda = 47;
 constexpr uint8_t kScl = 48;
 constexpr uint8_t kAxp2101 = 0x34;
 constexpr uint8_t kShtc3 = 0x70;
+constexpr uint8_t kPcf85063 = 0x51;
+constexpr uint8_t kRtcTimeRegister = 0x04;  // seconds, then minutes ... years
 
 // AXP2101 registers, from XPowersLib.
 constexpr uint8_t kRegChipId = 0x03;
@@ -155,6 +158,33 @@ bool read_temperature(int16_t &celsius) {
   const uint16_t raw = (b[0] << 8) | b[1];
   celsius = static_cast<int16_t>(lround(-45.0f + 175.0f * raw / 65536.0f - kSelfHeatingC));
   return true;
+}
+
+bool read_clock(int64_t &unix) {
+  Wire.beginTransmission(kPcf85063);
+  Wire.write(kRtcTimeRegister);
+  const uint8_t err = Wire.endTransmission(false);
+  RtcRegisters r{};
+  if (err != 0 || Wire.requestFrom(kPcf85063, static_cast<uint8_t>(sizeof r.b)) != sizeof r.b) {
+    logline("rtc", "read failed, i2c error %u", err);
+    return false;
+  }
+  Wire.readBytes(r.b, sizeof r.b);
+  if (!decode_rtc(r, unix)) {
+    logline("rtc", "no trustworthy time held%s", (r.b[0] & kRtcOscillatorStopped) ? " (it lost power)" : "");
+    return false;
+  }
+  return true;
+}
+
+bool write_clock(int64_t unix) {
+  const RtcRegisters r = encode_rtc(unix);
+  Wire.beginTransmission(kPcf85063);
+  Wire.write(kRtcTimeRegister);
+  Wire.write(r.b, sizeof r.b);
+  const uint8_t err = Wire.endTransmission();
+  if (err != 0) logerror("rtc", "write failed, i2c error %u", err);
+  return err == 0;
 }
 
 }  // namespace inkwall::board
