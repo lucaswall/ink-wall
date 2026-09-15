@@ -21,10 +21,7 @@
     ],
     "deny": [
       "Bash(pio device monitor*)",
-      "Bash(* -t monitor*)",
-      "Bash(pio run -t erase*)",
-      "Bash(esptool* erase_flash*)",
-      "Bash(esptool.py* erase_flash*)"
+      "Bash(* -t monitor*)"
     ]
   }
 }
