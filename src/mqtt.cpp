@@ -43,20 +43,23 @@ struct Sensor {
   const char *device_class;
   const char *state_class;
   bool diagnostic;
+  // Home Assistant only restamps an MQTT sensor on a repeated value when this is set. The climate
+  // readings need it: a room at a steady 21.0 °C must still read as alive to a staleness check.
+  bool force_update;
 };
 
 // Entity ids follow from the device name and these names: sensor.ink_wall_temperature and so on.
 constexpr Sensor kSensors[] = {
-    {"temperature", "Temperature", kClimateTopic, "°C", "temperature", "measurement", false},
-    {"humidity", "Humidity", kClimateTopic, "%", "humidity", "measurement", false},
-    {"heat_index", "Heat index", kClimateTopic, "°C", "temperature", "measurement", false},
-    {"refreshes", "Refreshes", kStateTopic, nullptr, nullptr, "total_increasing", false},
-    {"last_refresh", "Last refresh", kStateTopic, nullptr, "timestamp", nullptr, false},
-    {"verdict", "Guard verdict", kStateTopic, nullptr, nullptr, nullptr, false},
-    {"hold", "Hold", kStateTopic, nullptr, nullptr, nullptr, false},
-    {"photo", "Photo", kStateTopic, nullptr, nullptr, nullptr, false},
-    {"rssi", "WiFi signal", kStateTopic, "dBm", "signal_strength", "measurement", true},
-    {"uptime", "Uptime", kStateTopic, "s", "duration", nullptr, true},
+    {"temperature", "Temperature", kClimateTopic, "°C", "temperature", "measurement", false, true},
+    {"humidity", "Humidity", kClimateTopic, "%", "humidity", "measurement", false, true},
+    {"heat_index", "Heat index", kClimateTopic, "°C", "temperature", "measurement", false, true},
+    {"refreshes", "Refreshes", kStateTopic, nullptr, nullptr, "total_increasing", false, false},
+    {"last_refresh", "Last refresh", kStateTopic, nullptr, "timestamp", nullptr, false, false},
+    {"verdict", "Guard verdict", kStateTopic, nullptr, nullptr, nullptr, false, false},
+    {"hold", "Hold", kStateTopic, nullptr, nullptr, nullptr, false, false},
+    {"photo", "Photo", kStateTopic, nullptr, nullptr, nullptr, false, false},
+    {"rssi", "WiFi signal", kStateTopic, "dBm", "signal_strength", "measurement", true, false},
+    {"uptime", "Uptime", kStateTopic, "s", "duration", nullptr, true, false},
 };
 
 WiFiClient g_net;
@@ -105,6 +108,7 @@ void publish_discovery() {
     if (s.device_class) n += snprintf(payload + n, sizeof payload - n, ",\"device_class\":\"%s\"", s.device_class);
     if (s.state_class) n += snprintf(payload + n, sizeof payload - n, ",\"state_class\":\"%s\"", s.state_class);
     if (s.diagnostic) n += snprintf(payload + n, sizeof payload - n, ",\"entity_category\":\"diagnostic\"");
+    if (s.force_update) n += snprintf(payload + n, sizeof payload - n, ",\"force_update\":true");
     snprintf(payload + n, sizeof payload - n,
              ",\"device\":{\"identifiers\":[\"ink_wall\"],\"name\":\"ink-wall\",\"manufacturer\":\"Waveshare\","
              "\"model\":\"ESP32-S3-PhotoPainter\",\"sw_version\":\"%s\"}}",
