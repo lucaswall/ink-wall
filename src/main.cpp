@@ -183,22 +183,26 @@ static void paint(const GuardInput &in, Hold hold) {
   }
 
   failures = 0;
-  // Remembered in RAM even if NVS refuses it: a failed write must not make this boot repaint
-  // the same picture every five minutes.
-  shown_crc = frame_crc;
-  store::set_shown(frame_crc);
   logline("paint", "done in %u ms, odometer %u", (unsigned)(millis() - start),
           (unsigned)ledger.odometer);
 
   // Holding the painted picture is part of the paint (docs/epaper.md), so the keepalive can
   // repaint it with the server gone. The card is drawn, never held; an unchanged picture is
   // already there, and rewriting it would only wear the flash.
+  //
+  // Held before the shown CRC is recorded: a power cut between the two then boots with the new
+  // picture held and the old one recorded, and repaints the right picture. The other order would
+  // boot holding the previous picture while recording the new one as shown, and repaint the old.
   if (strcmp(source, "card") != 0 && frame_crc != held_crc) {
     if (held::save(file, kFileBytes)) {
       held_crc = frame_crc;
       logline("held", "frame %08x saved", (unsigned)held_crc);
     }
   }
+  // Remembered in RAM even if NVS refuses it: a failed write must not make this boot repaint
+  // the same picture every five minutes.
+  shown_crc = frame_crc;
+  store::set_shown(frame_crc);
 }
 
 static void pull(int64_t up) {

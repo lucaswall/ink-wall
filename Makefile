@@ -12,10 +12,13 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-# Resolved here because esptool 5 opens an upload_port glob literally instead of expanding it.
-PORT ?= $(firstword $(wildcard /dev/cu.usbmodem* /dev/ttyACM*))
+PORT ?=                                   # override: make upload PORT=/dev/cu.usbmodem1101
 SECONDS ?= 8
-PIOFLAGS := $(if $(PORT),--upload-port $(PORT),)
+# Resolved here because esptool 5 opens an upload_port glob literally instead of expanding it.
+# `make log` does not use it: a capture given a fixed path cannot follow a board that comes back
+# under another usbmodem number after a reset, so it only gets --port when PORT is set by hand.
+UPLOAD_PORT := $(or $(PORT),$(firstword $(wildcard /dev/cu.usbmodem* /dev/ttyACM*)))
+PIOFLAGS := $(if $(UPLOAD_PORT),--upload-port $(UPLOAD_PORT),)
 
 .PHONY: help build test upload ota run log ports compiledb clean check stamp
 
@@ -43,9 +46,9 @@ test:   ## Run the desktop unit tests — the guardian, without touching glass
 	pio test -e native
 
 upload: stamp ## Compile and flash over USB
-	@test -n "$(PORT)" || { echo "error: no board at /dev/cu.usbmodem* or /dev/ttyACM*"; exit 1; }
-	@lsof $(PORT) >/dev/null 2>&1 \
-		&& { echo "error: something is holding the serial port:"; lsof $(PORT); \
+	@test -n "$(UPLOAD_PORT)" || { echo "error: no board at /dev/cu.usbmodem* or /dev/ttyACM*"; exit 1; }
+	@lsof $(UPLOAD_PORT) >/dev/null 2>&1 \
+		&& { echo "error: something is holding the serial port:"; lsof $(UPLOAD_PORT); \
 		     echo "stop it first — PlatformIO will not, and the upload will fail with Errno 35"; \
 		     exit 1; } || true
 	pio run -e photopainter -t upload $(PIOFLAGS)

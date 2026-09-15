@@ -70,10 +70,11 @@ def find_port(explicit):
 def open_port(serial, port, baud):
     ser = serial.Serial()
     ser.port, ser.baudrate, ser.timeout = port, baud, 0.2
-    # Held low. On USB-serial-JTAG these drive the chip's reset and boot-mode lines, and
-    # asserting either would reboot the board out from under the capture — and take the USB
-    # device with it, since the device is the chip.
-    ser.dtr = False
+    # On USB-serial-JTAG these lines drive the chip's reset and boot mode. The OS asserts both on
+    # open, and pyserial then applies DTR before RTS: clearing both passes through DTR low with
+    # RTS high, which is the reset condition, and reboots the board out from under the capture
+    # (measured: uptime back to zero on every open). Keeping DTR asserted never enters it.
+    ser.dtr = True
     ser.rts = False
     ser.open()
     return ser
