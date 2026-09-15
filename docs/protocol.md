@@ -98,13 +98,15 @@ no path around it exists.
   crop is almost always vertical, and on the 20:9 family it removes about a quarter of the
   height. A centred quarter takes the head off a standing person. Bias the window with the
   faces the pipeline has already found; what should go is sky and floor.
-- Nothing that started life in landscape. A landscape photo cropped to 3:5 keeps 27% of its
-  width, and letterboxed it occupies 27% of the frame's height between two white bands that
-  read as a rendering fault. Filter on aspect ratio at the source.
-- A stable `ETag` per image, so an unchanged image is a `304` and costs nothing.
-- Its own interval limiting, mirroring the guardian rather than relying on it. Two independent
-  limiters is the design, not redundancy: the server knows about the content and the queue, the
-  firmware knows about the panel.
+- No white bars. When the subjects cannot fit a 3:5 crop, a landscape photo or a wide group,
+  the picture is padded with a darkened blur of itself rather than letterboxed. On this panel,
+  plain white bands read as a rendering fault.
+- A stable `ETag` per image, so an unchanged image is a `304` and costs nothing. The server
+  renders a new image on its own schedule and renders nothing when the photo and the render
+  settings are unchanged, so an `ETag` only changes when the picture does.
+- No refresh limiting. The server offers images; it does not decide when the panel may repaint.
+  The guardian is the only limiter, because it is the only side that knows what the panel has
+  been through.
 
 **The server owes no keepalive.** The 20-hour repaint is the firmware's obligation and the
 firmware's alone, performed from a copy of the frame held in its own flash partition, with
