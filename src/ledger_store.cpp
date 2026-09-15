@@ -24,13 +24,14 @@ bool load(RefreshLedger &ledger) {
   ledger.day_window_start = nvs.getLong64("day_start", 0);
   ledger.day_count = nvs.getUShort("day_count", 0);
   ledger.locked_out = nvs.getBool("locked", false);
+  ledger.early_refreshes = nvs.getUChar("early", 0);
   logline("ledger",
           "loaded: odometer %u, last_unix %lld (%s), day_start %lld, day_count %u, locked %s, "
-          "%u entries free",
+          "early streak %u, %u entries free",
           (unsigned)ledger.odometer, (long long)ledger.last_refresh_unix,
           ledger.last_refresh_trusted ? "trusted" : "not trusted",
           (long long)ledger.day_window_start, ledger.day_count, ledger.locked_out ? "YES" : "no",
-          (unsigned)nvs.freeEntries());
+          ledger.early_refreshes, (unsigned)nvs.freeEntries());
   return true;
 }
 
@@ -47,9 +48,11 @@ bool save(const RefreshLedger &ledger) {
                   nvs.putBool("last_trusted", ledger.last_refresh_trusted) &&
                   nvs.putLong64("day_start", ledger.day_window_start) &&
                   nvs.putUShort("day_count", ledger.day_count) &&
-                  nvs.putBool("locked", ledger.locked_out);
-  logline("ledger", "%s: odometer %u, day_count %u, locked %s", ok ? "saved" : "WRITE FAILED",
-          (unsigned)ledger.odometer, ledger.day_count, ledger.locked_out ? "YES" : "no");
+                  nvs.putBool("locked", ledger.locked_out) &&
+                  nvs.putUChar("early", ledger.early_refreshes);
+  logline("ledger", "%s: odometer %u, day_count %u, locked %s, early streak %u",
+          ok ? "saved" : "WRITE FAILED", (unsigned)ledger.odometer, ledger.day_count,
+          ledger.locked_out ? "YES" : "no", ledger.early_refreshes);
   return ok;
 }
 

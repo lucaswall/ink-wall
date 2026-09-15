@@ -134,7 +134,9 @@ covers every case without touching glass.
    stands in for it**: the last refresh happened during this boot or before it, so uptime is a
    lower bound on the time since. A reboot therefore restarts the floor and the keepalive
    rather than clearing them, and every error runs towards "too soon", never towards
-   "overdue". The stamp is used only while it describes the most recent refresh.
+   "overdue". The stamp is used only while it describes the most recent refresh, and only
+   while it is no more than an hour ahead of the clock: a stamp further ahead was written by a
+   wrong clock, and waiting for real time to reach it would hold off the keepalive for days.
 2. **Keepalive: 20 h, and the firmware does it itself.** This rule is **precautionary, not
    protective**, and it is worth being exact about that because two better-sounding
    justifications do not hold up.
@@ -224,7 +226,14 @@ covers every case without touching glass.
    day — the floor already caps an hour at 12 — and stay refused until a human clears it. This
    is the one rule that turns a firmware bug from a dead panel into an annoyance. The day
    window needs a trusted clock; until one exists, the floor and the settle window are what
-   bound a reboot loop.
+   bound a reboot loop. A window that starts after the current time was opened by a wrong clock
+   and restarts, rather than never rolling.
+
+   **Boot-loop brake.** The floor and the daily cap lean on the wall clock across reboots, and
+   a clock racing ahead on every boot of a crash loop would satisfy both. The brake uses uptime
+   alone: a refresh in the first 30 minutes of a boot is *early*, and after six early refreshes
+   in a row a boot waits out the full 30 minutes before refreshing. A loop cannot survive that
+   long. A refresh made later in a boot ends the streak by itself, so no human has to clear it.
 7. **Odometer**, monotonic, in NVS, published as a sensor. See "Two things that must not
    change" in `CLAUDE.md`.
 8. **Clear to white** is a command, never automatic.

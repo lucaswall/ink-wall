@@ -27,6 +27,7 @@ enum class Verdict {
   TooHot,
   NoTemperature,    // the sensor did not answer — refuse rather than guess
   SettlingAfterBoot,
+  BootLoopBrake,    // recent boots each refreshed early: this one waits out the long settle
   LockedOut,        // daily cap tripped; a human clears it
 };
 
@@ -52,6 +53,15 @@ struct GuardLimits {
   // Nothing refreshes in the first minute of a boot. A crash loop that reboots faster than
   // this can never reach the panel, whatever the clock says.
   int32_t boot_settle_s = 60;
+  // The floor and the daily cap lean on the wall clock across reboots, and a clock racing ahead
+  // on every boot of a crash loop would satisfy both. This does not: a refresh inside the first
+  // half hour of uptime is early, and after a streak of them a boot waits out the half hour
+  // before refreshing. A loop cannot survive that long; a healthy frame loses half an hour once.
+  int32_t loop_settle_s = 30 * 60;
+  uint8_t loop_streak = 6;
+  // How far a trusted stamp may sit ahead of the clock before it is disbelieved. NTP correcting
+  // a drifted RTC moves minutes; a stamp hours ahead was written by a wrong clock.
+  int32_t clock_skew_s = 3600;
 };
 
 struct GuardInput {
@@ -71,6 +81,9 @@ class RefreshGuard {
   Verdict evaluate(const GuardInput &in) const {
     if (ledger_.locked_out) return Verdict::LockedOut;
     if (in.uptime_s < limits_.boot_settle_s) return Verdict::SettlingAfterBoot;
+    if (ledger_.early_refreshes >= limits_.loop_streak && in.uptime_s < limits_.loop_settle_s) {
+      return Verdict::BootLoopBrake;
+    }
     if (!in.temp_valid) return Verdict::NoTemperature;
     if (in.temp_c < limits_.min_temp_c) return Verdict::TooCold;
     if (in.temp_c > limits_.max_temp_c) return Verdict::TooHot;
@@ -92,7 +105,7 @@ class RefreshGuard {
   void record(const GuardInput &in) {
     refreshed_this_boot_ = true;
     last_uptime_s_ = in.uptime_s;
-    ledger_.record(in.now_unix, limits_.day_cap);
+    ledger_.record(in.now_unix, limits_.day_cap, in.uptime_s < limits_.loop_settle_s);
   }
 
   // `Due` is an instruction, not permission: the main loop repaints what the panel holds,
@@ -111,8 +124,11 @@ class RefreshGuard {
   // Seconds since the last refresh. Exact when a trusted clock stamped it and still reads
   // trusted; otherwise uptime, which is a lower bound — the refresh happened during this boot
   // or before it. Every error in the fallback is towards "too soon", never towards "overdue".
+  // A stamp far ahead of the clock gets the fallback too: waiting for real time to reach it
+  // could hold off the keepalive for days.
   int64_t since_last(const GuardInput &in) const {
-    if (in.now_unix >= kEpochSane && ledger_.last_refresh_trusted) {
+    if (in.now_unix >= kEpochSane && ledger_.last_refresh_trusted &&
+        ledger_.last_refresh_unix - in.now_unix <= limits_.clock_skew_s) {
       return in.now_unix - ledger_.last_refresh_unix;
     }
     return refreshed_this_boot_ ? in.uptime_s - last_uptime_s_ : in.uptime_s;
@@ -142,6 +158,7 @@ inline const char *verdict_name(Verdict v) {
     case Verdict::TooHot:            return "too hot";
     case Verdict::NoTemperature:     return "no temperature";
     case Verdict::SettlingAfterBoot: return "settling after boot";
+    case Verdict::BootLoopBrake:     return "boot loop brake";
     case Verdict::LockedOut:         return "locked out";
   }
   return "?";
