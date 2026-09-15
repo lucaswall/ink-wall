@@ -5,9 +5,9 @@
 # holding the port when it does not have one (platformio-core#5113). `make log` runs
 # tools/serial_log.py instead, which always exits.
 #
-# There is deliberately no `erase` target. Erasing flash wipes the NVS refresh ledger, which
-# is the panel's only service record and the only thing a rate limiter can survive a reboot
-# on. See RULE 1 in CLAUDE.md.
+# There is no `erase` target. Erasing flash wipes the NVS refresh ledger and the shown-frame
+# CRC, so the next boot repaints and the guard's counters restart; do it deliberately, not as
+# a routine step.
 
 .DEFAULT_GOAL := help
 SHELL := /bin/bash

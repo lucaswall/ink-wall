@@ -65,9 +65,8 @@ live in a header under `include/`. This is a constraint worth keeping: it forces
 hardware-independent half of the codebase to stay hardware-independent.
 
 Some things cannot be unit tested and should not be faked: the only proof a refresh worked is
-that the picture on the panel is right, and looking costs a refresh out of a budget nobody can
-quantify. Those checks are human, they are rationed, and RULE 1 in `CLAUDE.md` says who
-performs them.
+that the picture on the panel is right. Paint it and look, or ask the person in front of the
+frame; a desktop test that mocks the panel proves nothing about the glass.
 
 ### The tests that are not really tests
 

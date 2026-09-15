@@ -44,61 +44,34 @@ without learning anything about the author's house.
 
 ---
 
-## RULE 1 — THE AGENT NEVER REFRESHES THE PANEL
+## RULE 1 — THE GUARDIAN IS THE PRODUCT, NOT A CEREMONY
 
-**This binds the agent, not the firmware.** Building the driver, the guardian, the pull loop
-and the MQTT surface is the work and none of it is restricted. What is forbidden is an *agent*
-causing a panel refresh outside the guarded path while developing it.
+**The guardian binds the firmware.** Every refresh the frame makes on its own goes through
+`RefreshGuard`, and its limits in `GuardLimits` are product behaviour for a frame that runs
+unattended for years. Do not widen them to make development faster: `make test` exercises every
+case in microseconds, which is what `test/` is for.
 
-The panel cannot be replaced separately from the frame, E Ink publishes no cycle-life figure
-for it, and its manual lists reliability as *TBD*. A build-flash-observe loop is the shape that
-turns into a refresh loop, and unlike a compile error this one is not undoable.
+**The agent is free to use the hardware.** Repainting the panel, flashing test firmware, pushing
+test frames, erasing NVS when the work needs it, and using OTA are all allowed. The panel's cycle
+life is unknown but not precious enough to slow the work down. USB is the default while the
+cable is attached because it is faster; OTA is a convenience, not a gate.
 
-**What is safe.** `make build`, `make test`, `make log`, `make check`. `make upload` and
-`make ota` are safe for an image whose picture the panel already shows — the banner's `card`
-line says which. Reading state is safe: the serial banner, the MQTT state topics, the HTTP
-status endpoint, the NVS ledger.
-
-**What is forbidden.**
-
-- Triggering a refresh by any path that bypasses the guardian — a debug build with the
-  interval lowered, a direct call to the driver, a hand-crafted MQTT command, an HTTP poke
-- Widening any field of `GuardLimits` "just for this test". `make test` exercises every case in
-  microseconds without touching glass; that is what `test/` is for
-- `pio run -t erase`, `esptool erase_flash`, or anything else that wipes NVS — it takes the
-  refresh ledger with it. There is deliberately no `make erase` target
-- Flashing an image whose picture differs from the one on the glass — the first flash onto a
-  board, or any change to `include/test_card.h` — without handing it over. That boot repaints
-  within minutes, through the guardian, by design
-
-**The invariant that makes iteration safe:** *a reflash never repaints what the panel
-already shows.* The CRC of the painted frame is kept in NVS beside the ledger, so a boot that
-would paint the same frame waits for the keepalive; and without a trusted clock, uptime stands
-in for one, so a reboot restarts the interval floor and the keepalive rather than clearing
-them. Never remove this. It is what lets an agent flash fifty times in an afternoon without
-consuming fifty refreshes.
-
-**Hand the refresh over.** When a step needs the panel to actually repaint, write down the
-exact command, what should appear, and what to look for — then ask the person at the
-keyboard to run it and report back. Verification by eye is theirs.
+**The invariant worth keeping:** *a reflash does not repaint what the panel already shows.* The
+CRC of the painted frame is kept in NVS beside the ledger, so a boot that would paint the same
+frame waits for the keepalive; and without a trusted clock, uptime stands in for one. It is what
+makes a normal reflash free, and a frame in the field should never burn a refresh on an update.
 
 ---
 
-## Two things that must not change
+## Two things that are not free to change
 
-1. **The NVS refresh ledger.** The odometer, the last-refresh timestamp and the rolling
-   counters are the only record of what this panel has been through, and the only thing
-   standing between a firmware bug and a refresh loop. **A counter may only ever go
-   forward.** Erasing flash resets the rate limiter to "never refreshed" and loses the
-   panel's service history permanently — there is no second copy and it cannot be
-   reconstructed. `include/refresh_ledger.h` states the rule; `test/test_refresh_guard/`
-   pins it; the NVS namespace and key names in `src/ledger_store.cpp` are the record, and
-   renaming one is erasing it.
-2. **The MQTT topics, unique ids and device names** in `include/topics.h`, once Home
-   Assistant is keyed on them. New topics may be added; existing ones are not free to
-   change.
-
-Neither is a design choice that is still open.
+1. **How the firmware treats the NVS refresh ledger.** The firmware only ever moves its
+   counters forward, and the guardian's rate limits read them, so that a firmware bug cannot
+   rewind its way into a refresh loop. `include/refresh_ledger.h` states the rule and
+   `test/test_refresh_guard/` pins it. The count itself is an approximate service record, not
+   an audit trail: erasing NVS during development is acceptable when the work needs it.
+2. **The MQTT topics, unique ids and device names**, once Home Assistant is keyed on them. New
+   topics may be added; existing ones are not free to change.
 
 ## Hardware
 
@@ -156,7 +129,7 @@ To force download mode: power off (hold PWR 5 s), then hold BOOT and click PWR.
 | Symbol index for clangd | `make compiledb` |
 | Serial monitor (human, own terminal only) | `pio device monitor` |
 
-There is no `erase` target, and adding one is a RULE 1 violation.
+There is no `erase` target; erasing is a deliberate one-off, not a routine step.
 
 ## The serial port is a single-holder resource
 
@@ -186,7 +159,7 @@ nobody has set up: say so rather than guessing.
 
 The short version: the Mac has the USB port and no workspace; the server has the workspace,
 the credentials and the network position, and no USB. `make upload` only works where the
-cable is; `make ota` works from either once the firmware carries it.
+cable is; `make ota` works from either.
 
 ## Conventions
 
