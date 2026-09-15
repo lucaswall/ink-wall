@@ -61,9 +61,9 @@ inline unsigned days_in_month(int64_t y, unsigned m) {
 }  // namespace rtc_detail
 
 // Valid for 2000-2099, the chip's range; the oscillator-stop flag is written clear.
-inline RtcRegisters encode_rtc(int64_t unix) {
-  const int64_t days = unix >= 0 ? unix / 86400 : (unix - 86399) / 86400;
-  const int64_t secs = unix - days * 86400;
+inline RtcRegisters encode_rtc(int64_t unix_s) {
+  const int64_t days = unix_s >= 0 ? unix_s / 86400 : (unix_s - 86399) / 86400;
+  const int64_t secs = unix_s - days * 86400;
   int64_t y;
   unsigned m, d;
   rtc_detail::civil_from_days(days, y, m, d);
@@ -79,7 +79,7 @@ inline RtcRegisters encode_rtc(int64_t unix) {
   return r;
 }
 
-inline bool decode_rtc(const RtcRegisters &r, int64_t &unix) {
+inline bool decode_rtc(const RtcRegisters &r, int64_t &unix_s) {
   if (r.b[0] & kRtcOscillatorStopped) return false;
   uint8_t s, mi, h, d, mo, y;
   if (!from_bcd(r.b[0], s) || !from_bcd(r.b[1], mi) || !from_bcd(r.b[2], h) || !from_bcd(r.b[3], d) ||
@@ -92,7 +92,7 @@ inline bool decode_rtc(const RtcRegisters &r, int64_t &unix) {
   }
   const int64_t t = rtc_detail::days_from_civil(year, mo, d) * 86400 + h * 3600 + mi * 60 + s;
   if (t < kEpochSane) return false;
-  unix = t;
+  unix_s = t;
   return true;
 }
 

@@ -13,7 +13,7 @@ bool read_temperature(int16_t &celsius);
 
 // PCF85063, UTC. read_clock is false when the chip lost power since it was last set, or holds
 // nothing sane: that time is not one to trust.
-bool read_clock(int64_t &unix);
-bool write_clock(int64_t unix);
+bool read_clock(int64_t &unix_s);
+bool write_clock(int64_t unix_s);
 
 }  // namespace inkwall::board

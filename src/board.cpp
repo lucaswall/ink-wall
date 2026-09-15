@@ -160,7 +160,7 @@ bool read_temperature(int16_t &celsius) {
   return true;
 }
 
-bool read_clock(int64_t &unix) {
+bool read_clock(int64_t &unix_s) {
   Wire.beginTransmission(kPcf85063);
   Wire.write(kRtcTimeRegister);
   const uint8_t err = Wire.endTransmission(false);
@@ -170,15 +170,15 @@ bool read_clock(int64_t &unix) {
     return false;
   }
   Wire.readBytes(r.b, sizeof r.b);
-  if (!decode_rtc(r, unix)) {
+  if (!decode_rtc(r, unix_s)) {
     logline("rtc", "no trustworthy time held%s", (r.b[0] & kRtcOscillatorStopped) ? " (it lost power)" : "");
     return false;
   }
   return true;
 }
 
-bool write_clock(int64_t unix) {
-  const RtcRegisters r = encode_rtc(unix);
+bool write_clock(int64_t unix_s) {
+  const RtcRegisters r = encode_rtc(unix_s);
   Wire.beginTransmission(kPcf85063);
   Wire.write(kRtcTimeRegister);
   Wire.write(r.b, sizeof r.b);
