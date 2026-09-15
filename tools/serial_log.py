@@ -114,6 +114,7 @@ def main():
         print(f"# {stamp}{msg}", file=sys.stderr, flush=True)
         if sink:
             sink.write(f"# {stamp}{msg}\n")
+            sink.flush()
 
     def emit(raw):
         # A capture that starts mid-line, or spans a reset, yields partial UTF-8. Decode
@@ -124,6 +125,7 @@ def main():
         print(text, flush=True)
         if sink:
             sink.write(text + "\n")
+            sink.flush()
 
     try:
         while time.time() < deadline:

@@ -12,7 +12,8 @@
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
-PORT ?=                                   # override: make upload PORT=/dev/cu.usbmodem1101
+# Resolved here because esptool 5 opens an upload_port glob literally instead of expanding it.
+PORT ?= $(firstword $(wildcard /dev/cu.usbmodem* /dev/ttyACM*))
 SECONDS ?= 8
 PIOFLAGS := $(if $(PORT),--upload-port $(PORT),)
 
@@ -42,8 +43,9 @@ test:   ## Run the desktop unit tests — the guardian, without touching glass
 	pio test -e native
 
 upload: stamp ## Compile and flash over USB
-	@lsof $${PORT:-/dev/cu.usbmodem*} >/dev/null 2>&1 \
-		&& { echo "error: something is holding the serial port:"; lsof $${PORT:-/dev/cu.usbmodem*}; \
+	@test -n "$(PORT)" || { echo "error: no board at /dev/cu.usbmodem* or /dev/ttyACM*"; exit 1; }
+	@lsof $(PORT) >/dev/null 2>&1 \
+		&& { echo "error: something is holding the serial port:"; lsof $(PORT); \
 		     echo "stop it first — PlatformIO will not, and the upload will fail with Errno 35"; \
 		     exit 1; } || true
 	pio run -e photopainter -t upload $(PIOFLAGS)
