@@ -76,7 +76,7 @@ bool shtc3_query(uint16_t cmd, uint32_t wait_ms, uint8_t *b, uint8_t n, const ch
     logline("shtc3", "%s: wake failed, i2c error %u", what, err);
     return false;
   }
-  delay(1);  // datasheet: 240 us
+  delayMicroseconds(300);  // datasheet: 240 us. Not delay(1): that waits only for the next tick
   err = shtc3_command(cmd);
   bool ok = err == 0;
   if (!ok) logline("shtc3", "%s: command 0x%04x failed, i2c error %u", what, cmd, err);
@@ -150,11 +150,7 @@ bool begin() {
 bool read_climate(float &celsius, float &humidity) {
   uint8_t b[6];
   // Datasheet: 12.1 ms max for a normal-mode measurement. Temperature word first, then humidity.
-  // The measure command occasionally fails with a transient I2C error; one retry recovers it.
-  if (!shtc3_query(kShtc3MeasureTempFirst, 20, b, 6, "measure") &&
-      !shtc3_query(kShtc3MeasureTempFirst, 20, b, 6, "measure retry")) {
-    return false;
-  }
+  if (!shtc3_query(kShtc3MeasureTempFirst, 20, b, 6, "measure")) return false;
   const uint16_t t = (b[0] << 8) | b[1];
   const uint16_t rh = (b[3] << 8) | b[4];
   celsius = -45.0f + 175.0f * t / 65536.0f;
