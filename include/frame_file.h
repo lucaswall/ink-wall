@@ -19,8 +19,7 @@ enum class FrameCheck { Ok, WrongSize, BadMagic, WrongGeometry, BadReserved, Bad
 
 struct FrameView {
   FrameCheck check;
-  const uint8_t *packed;  // the payload, when check is Ok
-  uint32_t crc;           // of the payload, when check is Ok
+  uint32_t crc;  // of the payload, when check is Ok
 };
 
 inline uint32_t read_le32(const uint8_t *p) {
@@ -30,15 +29,15 @@ inline uint32_t read_le32(const uint8_t *p) {
 
 inline FrameView check_frame(const uint8_t *data, size_t len, uint16_t width, uint16_t height) {
   const size_t packed = static_cast<size_t>(width) * height / 2;
-  if (data == nullptr || len != kFrameHeaderBytes + packed) return {FrameCheck::WrongSize, nullptr, 0};
-  if (memcmp(data, "IWF1", 4) != 0) return {FrameCheck::BadMagic, nullptr, 0};
+  if (data == nullptr || len != kFrameHeaderBytes + packed) return {FrameCheck::WrongSize, 0};
+  if (memcmp(data, "IWF1", 4) != 0) return {FrameCheck::BadMagic, 0};
   const uint16_t w = static_cast<uint16_t>(data[4] | data[5] << 8);
   const uint16_t h = static_cast<uint16_t>(data[6] | data[7] << 8);
-  if (w != width || h != height) return {FrameCheck::WrongGeometry, nullptr, 0};
-  if (read_le32(data + 12) != 0) return {FrameCheck::BadReserved, nullptr, 0};
+  if (w != width || h != height) return {FrameCheck::WrongGeometry, 0};
+  if (read_le32(data + 12) != 0) return {FrameCheck::BadReserved, 0};
   const uint32_t crc = crc32(data + kFrameHeaderBytes, packed);
-  if (crc != read_le32(data + 8)) return {FrameCheck::BadCrc, nullptr, 0};
-  return {FrameCheck::Ok, data + kFrameHeaderBytes, crc};
+  if (crc != read_le32(data + 8)) return {FrameCheck::BadCrc, 0};
+  return {FrameCheck::Ok, crc};
 }
 
 inline const char *frame_check_name(FrameCheck c) {

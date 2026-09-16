@@ -51,7 +51,7 @@ static constexpr int64_t kCheckS = 30;
 static constexpr int64_t kStatusS = 60;
 
 static constexpr size_t kFileBytes = kFrameHeaderBytes + kFrameBytes;
-static constexpr size_t kLabelLen = 96;
+static constexpr size_t kLabelLen = inkwall::store::kLedgerLabelLen;
 static constexpr char kCardLabel[] = "test card";
 
 static RefreshLedger ledger;
@@ -172,7 +172,7 @@ static DeviceStatus snapshot() {
   s.last_refresh_unix = ledger.last_refresh_trusted ? ledger.last_refresh_unix : 0;
   s.painting_enabled = can_paint;
 
-  s.card_crc = frame_crc;
+  s.loaded_crc = frame_crc;
   s.shown_crc = shown_crc;
   s.held_crc = held_crc;
   s.source = source;
@@ -279,7 +279,7 @@ static int on_push(const char *authorization, const char *label, const char *fro
   }
 
   uploads_accepted++;
-  snprintf(last_upload_text, sizeof last_upload_text, "accepted");
+  snprintf(last_upload_text, sizeof last_upload_text, "%s", push_result_name(p.result));
   last_upload = last_upload_text;
   if (p.crc != frame_crc || strcmp(label, frame_label) != 0) {
     memcpy(file, incoming, kFileBytes);

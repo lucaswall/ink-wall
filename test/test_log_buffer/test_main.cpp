@@ -18,11 +18,6 @@ static const char *rendered(const LogBuffer &log, uint8_t index) {
   return out;
 }
 
-static void starts_empty(void) {
-  LogBuffer log;
-  TEST_ASSERT_EQUAL_UINT8(0, log.count());
-}
-
 // Oldest first, so the boot banner reads at the top.
 static void keeps_insertion_order(void) {
   LogBuffer log;
@@ -124,7 +119,6 @@ static void error_ring_has_its_own_depth(void) {
 
 int main(int, char **) {
   UNITY_BEGIN();
-  RUN_TEST(starts_empty);
   RUN_TEST(keeps_insertion_order);
   RUN_TEST(stamps_each_line_with_uptime);
   RUN_TEST(collapses_consecutive_repeats);

@@ -4,7 +4,7 @@
 // THE RULE: every counter here moves forward or not at all. Nothing in this repository may
 // decrement one, reset one, or write a smaller value over a larger one. A ledger that can
 // go backwards is a rate limiter that can be defeated by a reboot, and a refresh budget
-// that can be spent twice. See "Two things that must not change" in CLAUDE.md.
+// that can be spent twice. See "Two things that are not free to change" in CLAUDE.md.
 //
 // Erasing flash destroys this. There is no second copy and it cannot be reconstructed —
 // which is why there is no `make erase` target.

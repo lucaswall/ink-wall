@@ -18,8 +18,11 @@ For the panel itself — limits, registers, framebuffer format — see `docs/epa
 | Audio out | ES8311 → NS4150B | Drives an 8 Ω 2 W speaker on a header |
 | Storage | TF slot | microSD, 4-bit SDMMC, FAT32. "TF" is TransFlash, the pre-2005 name for microSD; the board is silkscreened `TF-CARD` and the vendor's docs use it throughout, so this one does too |
 
-The audio path is present and unused. It is capable hardware — a full-duplex voice satellite
-— but voice belongs to a different device and a different project; see `docs/roadmap.md`.
+**The audio path is present and unused, deliberately.** It is capable hardware — a dual mic
+array on a four-channel ADC with an echo-cancellation reference, and an amplified speaker — but
+voice belongs on a device that can be rebooted and reflashed without interrupting anything, and
+this one is a picture on a wall. The same reasoning rules out using the board as a Bluetooth
+proxy: it would work, and it would make a photo frame load-bearing for something that is not.
 
 **The TF card is unused too, and that is deliberate.** It is vendor-firmware infrastructure:
 the stock image keeps its web assets, its sample photos and its configuration there. Our

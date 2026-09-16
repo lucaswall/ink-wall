@@ -3,7 +3,6 @@
 
 #include <unity.h>
 
-#include <cstring>
 #include <string>
 
 #include "status_json.h"
@@ -35,7 +34,7 @@ static DeviceStatus sample() {
   s.last_refresh_unix = 1789455800;
   s.painting_enabled = true;
   s.retry_in_s = 0;
-  s.card_crc = 0x3898f52d;
+  s.loaded_crc = 0x3898f52d;
   s.shown_crc = 0xdbbbc3ca;
   s.held_crc = 0xdbbbc3ca;
   s.source = "server";
@@ -82,7 +81,7 @@ static void contains_every_field_as_typed_json(void) {
                            "\"since_last_s\":1200", "\"keepalive_in_s\":70800", "\"odometer\":5",
                            "\"day_count\":1", "\"locked\":false", "\"last_refresh_unix\":1789455800",
                            "\"painting_enabled\":true", "\"retry_in_s\":0",
-                           "\"card_crc\":\"3898f52d\"", "\"shown_crc\":\"dbbbc3ca\"", "\"held_crc\":\"dbbbc3ca\"",
+                           "\"shown_crc\":\"dbbbc3ca\"", "\"held_crc\":\"dbbbc3ca\"",
                            "\"source\":\"server\"", "\"pending_crc\":\"3898f52d\"", "\"pending_age_s\":40",
                            "\"paint_in_s\":260", "\"last_upload\":\"accepted\"", "\"last_upload_from\":\"192.0.2.5\"",
                            "\"last_upload_age_s\":40", "\"uploads_accepted\":3", "\"uploads_rejected\":1",

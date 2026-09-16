@@ -111,8 +111,8 @@ A header that does not validate is a refused upload, not a repaint.
 
 The frame serves its own page on port 80 as `http://ink-wall.local/`: the photo on the glass and
 any photo waiting, what the guardian last decided and when it next may paint, the ledger, the room
-climate, uploads, the network, the clock, MQTT and the recent log. It is how the frame is debugged
-once the USB cable is gone.
+climate, uploads, the network, the clock, MQTT and the recent log. The frame hangs on a wall with
+no cable on it, so this page and MQTT are how it is inspected.
 
 | Path | Returns |
 |---|---|

@@ -3,7 +3,6 @@
 #include <Arduino.h>
 #include <Wire.h>
 
-#include <cmath>
 
 #include "crc.h"
 #include "log.h"

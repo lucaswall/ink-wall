@@ -76,7 +76,8 @@ it is describing what the hardware tolerates. A failure there is a claim that th
 changed, which they did not. Read `docs/epaper.md` — including "How solid are these numbers" —
 before "fixing" one of them.
 
-The same will apply to `include/topics.h` once Home Assistant is keyed on it.
+The same applies to the MQTT topics, unique ids and device name in `src/mqtt.cpp`: Home
+Assistant is keyed on them, so they are a published interface rather than an internal choice.
 
 ## Hardware code
 

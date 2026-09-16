@@ -7,7 +7,7 @@ The server does the picture work: choosing, cropping, dithering, rotating. The f
 finished framebuffer to the panel and keeps a copy so it is not helpless when the network is.
 
 See `docs/hardware.md` for the board, `docs/protocol.md` for the wire contract,
-`docs/epaper.md` for what the panel tolerates, `docs/roadmap.md` for the rungs.
+`docs/epaper.md` for what the panel tolerates.
 
 ---
 
@@ -52,9 +52,9 @@ unattended for years. Do not widen them to make development faster: `make test` 
 case in microseconds, which is what `test/` is for.
 
 **The agent is free to use the hardware.** Repainting the panel, flashing test firmware, pushing
-test frames, erasing NVS when the work needs it, and using OTA are all allowed. The panel's cycle
-life is unknown but not precious enough to slow the work down. USB is the default while the
-cable is attached because it is faster; OTA is a convenience, not a gate.
+test frames and erasing NVS when the work needs it are all allowed. The panel's cycle life is
+unknown but not precious enough to slow the work down. The frame hangs on a wall with no cable
+on it, so every flash is `make ota` from the server.
 
 **The invariant worth keeping:** *a reflash does not repaint what the panel already shows.* The
 CRC of the painted frame is kept in NVS beside the ledger, so a boot that would paint the same
@@ -70,8 +70,9 @@ makes a normal reflash free, and a frame in the field should never burn a refres
    rewind its way into a refresh loop. `include/refresh_ledger.h` states the rule and
    `test/test_refresh_guard/` pins it. The count itself is an approximate service record, not
    an audit trail: erasing NVS during development is acceptable when the work needs it.
-2. **The MQTT topics, unique ids and device names**, once Home Assistant is keyed on them. New
-   topics may be added; existing ones are not free to change.
+2. **The MQTT topics, unique ids and device names** in `src/mqtt.cpp`. Home Assistant is keyed
+   on them, so they are a published interface: new topics may be added, existing ones are not
+   free to change.
 
 ## Hardware
 
@@ -82,7 +83,7 @@ driving a 7.3″ E Ink **Spectra 6** panel, 800×480, six colours, ~25 s per ful
 Also on the board: AXP2101 PMIC, PCF85063 RTC, SHTC3 temperature/humidity, ES7210 4-channel
 ADC on a dual microphone array, ES8311 + NS4150B driving an 8 Ω speaker, and a 4-bit SDMMC
 TF slot. Only the panel, the PMIC and the sensor are in scope; the audio path is present but
-unused — see `docs/roadmap.md`.
+unused — see `docs/hardware.md`.
 
 ### Pin map
 
@@ -118,48 +119,38 @@ To force download mode: power off (hold PWR 5 s), then hold BOOT and click PWR.
 
 | Task | Command |
 |---|---|
-| Find the port | `make ports` |
 | Build | `make build` |
-| Flash over USB | `make upload` |
 | Flash over WiFi | `make ota OTA_HOST=ink-wall.local` |
-| Flash, then read the banner | `make run` |
 | Unit tests (desktop) | `make test` |
-| Read serial (safe from a tool call) | `make log` |
 | RULE 0 scan (always before publishing) | `make check` |
 | Symbol index for clangd | `make compiledb` |
-| Serial monitor (human, own terminal only) | `pio device monitor` |
 
 There is no `erase` target; erasing is a deliberate one-off, not a routine step.
 
-## The serial port is a single-holder resource
+## The frame is on a wall
 
-One process owns `/dev/cu.*` at a time. A live monitor makes upload fail with
-`Could not exclusively lock port ... [Errno 35]`. PlatformIO will not stop it for you
-(platformio-core#384, wontfix). Stop any reader before flashing, and never end a session
-with one running. `lsof /dev/cu.usbmodem*` finds the holder.
+It is powered, on WiFi, and painting hourly. Nothing is plugged into it, so **`make ota` is
+how firmware reaches it**, and the status page and MQTT are how it is inspected — see
+`docs/protocol.md`. A flash that fails leaves the frame running the image it has; it does not
+brick quietly.
 
-## Never run `pio device monitor` from a tool call
+`make upload`, `make run`, `make ports` and `make log` exist for a frame carried to a desk and
+put on a cable. Two things bite when that happens. One process owns `/dev/cu.*` at a time, so a
+live reader makes the upload fail with `Errno 35` and PlatformIO will not stop it for you
+(platformio-core#384). And `pio device monitor` needs a TTY on stdin, so from a tool call it
+dies with `termios.error` and orphans a process holding the port (platformio-core#5113);
+`.claude/settings.json` denies it. Use `make log` (`tools/serial_log.py`), which reads for a
+bounded time, reopens the port across the resets that detach it, and always closes.
 
-It dies with `termios.error: (25, 'Inappropriate ioctl for device')` whenever stdin is not a
-TTY, which is always true for an agent Bash call (platformio-core#5113, open). A foreground
-call that times out gets backgrounded rather than killed, leaving an orphan holding the
-port. `.claude/settings.json` denies it. Do not pass `-t monitor` to `pio run` either. Use
-`make log` (`tools/serial_log.py`), which reads for a bounded time and always closes.
+## Where the work happens
 
-**A USB-serial-JTAG port disappears when the chip resets** — unlike a CH340, the USB device
-*is* the chip. A reflash or a crash drops the node and it comes back a moment later, so a
-reader must reopen rather than assume the port is gone. `serial_log.py` handles this.
+The server on the local network runs the image service and flashes the frame over WiFi; it has
+the workspace, the credentials and the network position. The Mac is a second checkout of this
+repo with the same toolchain.
 
-## Two development hosts
-
-Development starts on the Mac over USB and moves to the server once OTA works. Both have a
-`CLAUDE.local.md` — gitignored, machine-specific — saying where you are, what is reachable
-from there, and what is not. **Read it first.** If it is missing, you are on a machine
+Both carry a `CLAUDE.local.md` — gitignored, machine-specific — saying which host you woke up
+on and what is reachable from it. **Read it first.** If it is missing, you are on a machine
 nobody has set up: say so rather than guessing.
-
-The short version: the Mac has the USB port and no workspace; the server has the workspace,
-the credentials and the network position, and no USB. `make upload` only works where the
-cable is; `make ota` works from either.
 
 ## Conventions
 

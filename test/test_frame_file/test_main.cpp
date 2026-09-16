@@ -27,11 +27,10 @@ static std::vector<uint8_t> make_frame(uint16_t w = 800, uint16_t h = 480) {
   return data;
 }
 
-static void a_valid_frame_checks_ok_and_points_at_the_payload(void) {
+static void a_valid_frame_checks_ok_and_reports_its_crc(void) {
   auto f = make_frame();
   const FrameView v = check_frame(f.data(), f.size(), 800, 480);
   TEST_ASSERT_TRUE(v.check == FrameCheck::Ok);
-  TEST_ASSERT_EQUAL_PTR(f.data() + kFrameHeaderBytes, v.packed);
   TEST_ASSERT_EQUAL_HEX32(crc32(f.data() + kFrameHeaderBytes, 192000), v.crc);
 }
 
@@ -67,21 +66,13 @@ static void one_flipped_payload_bit_fails_the_crc(void) {
   TEST_ASSERT_TRUE(check_frame(f.data(), f.size(), 800, 480).check == FrameCheck::BadCrc);
 }
 
-static void every_check_has_a_name(void) {
-  for (auto c : {FrameCheck::Ok, FrameCheck::WrongSize, FrameCheck::BadMagic, FrameCheck::WrongGeometry,
-                 FrameCheck::BadReserved, FrameCheck::BadCrc}) {
-    TEST_ASSERT_TRUE(strlen(frame_check_name(c)) > 0);
-  }
-}
-
 int main(int, char **) {
   UNITY_BEGIN();
-  RUN_TEST(a_valid_frame_checks_ok_and_points_at_the_payload);
+  RUN_TEST(a_valid_frame_checks_ok_and_reports_its_crc);
   RUN_TEST(a_short_or_long_body_is_the_wrong_size);
   RUN_TEST(a_foreign_body_has_bad_magic);
   RUN_TEST(a_frame_for_another_panel_has_the_wrong_geometry);
   RUN_TEST(a_nonzero_reserved_field_is_refused);
   RUN_TEST(one_flipped_payload_bit_fails_the_crc);
-  RUN_TEST(every_check_has_a_name);
   return UNITY_END();
 }

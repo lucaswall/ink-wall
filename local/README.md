@@ -55,9 +55,10 @@ this project uses:
 3. **Read locally, execute remotely.** Mirror documentation, not credentials, and not scripts
    that depend on another machine's tokens and network position.
 
-This project is developed on two machines with different capabilities — one has the USB
-cable, the other has the workspace and the network position — so `CLAUDE.local.md` differs
-between them by design. It is the file that tells an agent which of the two it woke up on.
+This project is worked on from more than one machine, and they differ in what they can reach —
+one runs the image service and flashes the frame over WiFi, another is a plain checkout — so
+`CLAUDE.local.md` differs between them by design. It is the file that tells an agent which one
+it woke up on.
 
 Nothing about this arrangement is committed except this description, which is deliberately
 generic. A public reader learns the pattern and none of the contents.

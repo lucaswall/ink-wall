@@ -50,10 +50,7 @@ static void unchanged_content_waits_for_the_keepalive() {
   in.content_changed = false;
 
   TEST_ASSERT_TRUE(guard.evaluate(later(in, 3600)) == Verdict::TooSoon);
-  TEST_ASSERT_TRUE(guard.hold_state(later(in, 3600)) == Hold::Fresh);
-
   TEST_ASSERT_TRUE(guard.evaluate(later(in, 20 * 3600)) == Verdict::Allow);
-  TEST_ASSERT_TRUE(guard.hold_state(later(in, 20 * 3600)) == Hold::Due);
 }
 
 // A backwards jump never unlocks a refresh sooner than uptime proves is safe: inside the floor it

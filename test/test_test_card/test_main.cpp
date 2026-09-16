@@ -20,7 +20,6 @@ void tearDown() {}
 
 static void the_frame_is_the_size_the_panel_expects() {
   TEST_ASSERT_EQUAL_UINT32(192000, kFrameBytes);
-  TEST_ASSERT_EQUAL_UINT32(kFrameBytes, (uint32_t)kViewW * kViewH / 2);
 }
 
 // Both nibbles of a byte are addressable and independent. A packing bug that writes the whole

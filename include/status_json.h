@@ -34,7 +34,7 @@ struct DeviceStatus {
   int64_t retry_in_s = 0;         // backoff after a failed paint; 0 when none
 
   // The picture.
-  uint32_t card_crc = 0;   // the frame this image would paint
+  uint32_t loaded_crc = 0;  // the frame in RAM: painted when the guardian allows
   uint32_t shown_crc = 0;  // the frame last painted
   uint32_t held_crc = 0;   // the frame in the held partition, 0 when none
   const char *source = nullptr;   // where the loaded picture came from: card, held, server
@@ -174,13 +174,12 @@ inline size_t write_status_json(const DeviceStatus &s, char *out, size_t cap) {
   w.boolean("painting_enabled", s.painting_enabled);
   w.num("retry_in_s", s.retry_in_s);
 
-  w.hex("card_crc", s.card_crc);
   w.hex("shown_crc", s.shown_crc);
   w.hex("held_crc", s.held_crc);
   w.str("source", s.source);
   w.str("label", s.label);
   if (s.pending) {
-    w.hex("pending_crc", s.card_crc);
+    w.hex("pending_crc", s.loaded_crc);
     w.str("pending_label", s.pending_label);
     w.num("pending_age_s", s.pending_age_s);
     w.num("paint_in_s", s.paint_in_s);

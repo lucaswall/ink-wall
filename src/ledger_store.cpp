@@ -65,7 +65,7 @@ bool set_shown(uint32_t crc) {
 }
 
 const char *label() {
-  static char buf[96];
+  static char buf[kLedgerLabelLen];
   buf[0] = '\0';
   // isKey first: the core logs an error for reading a key that was never written.
   if (open && nvs.isKey("label")) nvs.getString("label", buf, sizeof buf);
