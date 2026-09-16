@@ -150,7 +150,11 @@ bool begin() {
 bool read_climate(float &celsius, float &humidity) {
   uint8_t b[6];
   // Datasheet: 12.1 ms max for a normal-mode measurement. Temperature word first, then humidity.
-  if (!shtc3_query(kShtc3MeasureTempFirst, 20, b, 6, "measure")) return false;
+  // The measure command occasionally fails with a transient I2C error; one retry recovers it.
+  if (!shtc3_query(kShtc3MeasureTempFirst, 20, b, 6, "measure") &&
+      !shtc3_query(kShtc3MeasureTempFirst, 20, b, 6, "measure retry")) {
+    return false;
+  }
   const uint16_t t = (b[0] << 8) | b[1];
   const uint16_t rh = (b[3] << 8) | b[4];
   celsius = -45.0f + 175.0f * t / 65536.0f;
