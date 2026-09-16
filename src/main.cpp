@@ -41,8 +41,14 @@ using namespace inkwall;
 // The name on DHCP and mDNS: http://ink-wall.local/ and `make ota OTA_HOST=ink-wall.local`.
 static constexpr char kHostname[] = "ink-wall";
 
-// ACT, the green LED next to the panel connector. The red one is the power indicator.
+// The two LEDs on the back panel. Both hang off 3V3 through 4.7k with the pin on the cathode, so
+// LOW is lit — see docs/hardware.md. PWR is the only thing that says the frame is alive from
+// behind the glass: a picture stays on the panel with the power off, so a dead frame and a working
+// one look the same from the front. Steady is the good news; it blinks only off the network.
+static constexpr uint8_t kLedPwr = 45;
 static constexpr uint8_t kLedAct = 42;
+static constexpr uint8_t kLedOn = LOW;
+static constexpr uint8_t kLedOff = HIGH;
 static constexpr uint32_t kBlinkMs = 500;
 // Fine enough to meet the settle window and the floor within a check, coarse enough that the
 // SHTC3 does not warm itself.
@@ -208,7 +214,6 @@ static void paint(const GuardInput &in, Hold hold) {
   const uint32_t start = millis();
   logline("paint", "start: odometer %u, content %s, hold %s, sensor %d C, room %d C", (unsigned)ledger.odometer,
           in.content_changed ? "changed" : "unchanged (keepalive)", hold_name(hold), in.temp_c, in.room_temp_c);
-  digitalWrite(kLedAct, HIGH);
 
   bool ok = panel::load(frame);
   if (!ok) {
@@ -304,8 +309,13 @@ static int on_push(const char *authorization, const char *label, const char *fro
 }
 
 void setup() {
+  // Before the console and before the panel: the lamp answers "did it take?" from the moment the
+  // board has power, whatever fails afterwards. ACT is driven off rather than left alone, because
+  // an unclaimed GPIO42 floats to a level that is neither lit nor dark.
+  pinMode(kLedPwr, OUTPUT);
+  digitalWrite(kLedPwr, kLedOn);
   pinMode(kLedAct, OUTPUT);
-  digitalWrite(kLedAct, LOW);
+  digitalWrite(kLedAct, kLedOff);
 
   Serial.begin(115200);
   Serial.setDebugOutput(true);
@@ -391,10 +401,12 @@ void loop() {
   mqtt::loop();
 
   const uint32_t now = millis();
-  if (elapsed(now, last_toggle, kBlinkMs)) {
+  if (net::connected()) {
+    digitalWrite(kLedPwr, kLedOn);
+  } else if (elapsed(now, last_toggle, kBlinkMs)) {
     last_toggle = now;
     led_on = !led_on;
-    digitalWrite(kLedAct, led_on ? HIGH : LOW);
+    digitalWrite(kLedPwr, led_on ? kLedOn : kLedOff);
   }
 
   const int64_t up = uptime_s();

@@ -44,8 +44,9 @@ SDMMC  D0=40  D1=1   D2=2    D3=38    CLK=39  CMD=41    4-bit
 I2C    SDA=47 SCL=48                                    ES8311, ES7210, AXP2101, PCF85063, SHTC3
 I2S    MCLK=14 BCLK=15 WS=16 DOUT=17  DIN=18            24 kHz in and out
 Audio  PA enable=7
-LEDs   red=45 (PWR)   green=42 (ACT)
-Keys   BOOT=0  KEY=4  PWR=5
+LEDs   red=45 (PWR)   green=42 (ACT)                     active LOW; see below
+Keys   BOOT=0  KEY=4  PWR=5                              0 and 4 active low, 5 active HIGH
+RTC    INT=6                                             PCF85063 alarm output, unused
 AXP    IRQ=21  CHGLED=3
 ```
 
@@ -67,16 +68,61 @@ Three MX1.25 2-pin headers, easy to confuse:
 
 ## Controls and indicators
 
-| Control | Behaviour under vendor firmware |
-|---|---|
-| PWR | Click = system power on. Long press = power off |
-| BOOT | Held while powering on = download mode. Otherwise application-defined |
-| KEY | Application-defined |
-| Red LED | Vendor firmware uses it for "ready for input" |
-| Green LED | Vendor firmware blinks it during a panel refresh |
+Measured on the board, not read off the vendor's code. All three keys can be read at any time;
+only one of them is also wired to something that acts on its own.
 
-Only the download-mode combination is fixed in hardware: power off, then hold BOOT and click
-PWR.
+| Control | Wiring | Read as |
+|---|---|---|
+| BOOT (GPIO0) | switch to GND, 10 kΩ pull-up (R36) | `INPUT_PULLUP`, **low = pressed** |
+| KEY (GPIO4) | switch to GND, ~10 kΩ pull-up | `INPUT_PULLUP`, **low = pressed** |
+| PWR (GPIO5) | not the switch — see below | `INPUT_PULLDOWN`, **high = pressed** |
+| Red LED (GPIO45) | 3V3 → 4.7 kΩ → anode; cathode on the pin | drive **LOW to light**, ~0.3 mA |
+| Green LED (GPIO42) | 3V3 → 4.7 kΩ → anode; cathode on the pin | drive **LOW to light**, ~0.3 mA |
+
+**The pin is the cathode, and the LEDs are dim on purpose** — 4.7 kΩ off a 3.3 V rail is about
+0.3 mA. `HIGH` puts them out. Leaving the pin unclaimed is not the same as putting them out: the
+net then floats at a level that is neither, and GPIO42 measured both ways across two boots.
+
+**PWR is not a GPIO button.** The switch pulls the AXP2101's `PWRON` to ground through 510 Ω.
+`PWRON` also gates a BSS138 whose drain, pulled up by 10 kΩ, is GPIO5 — so GPIO5 carries an
+*inverted* copy of the key, actively driven low at rest. It stays low even with the chip's
+internal pull-up enabled, which is how it tells itself apart from a floating switch node.
+
+The PMIC therefore sees that key before the firmware does, and acts on it regardless:
+
+| AXP2101 register | As shipped | Means |
+|---|---|---|
+| `0x27` | `0x14` | power-on at 128 ms, IRQ at 1.5 s, **power-off at 6 s** |
+| `0x22` | `0x06` | long-press shutdown enabled, over-temperature power-off enabled |
+
+Both are writable over I²C: clearing bit 1 of `0x22` disables the 6 s power cut and `0x27`
+retimes it. Powering *on* from off is the PMIC's alone — the ESP is not running to have an
+opinion. Holding BOOT across a reset is the other thing firmware cannot override, because the
+ROM samples it before any of our code runs.
+
+**There is no charge LED on this board.** The AXP2101's `CHGLED` pin reaches GPIO3 through a 0 Ω
+link and goes nowhere else: it is a signal into the ESP, not an indicator. Register `0x69` is
+`0x01` — charger-controlled — so the line tracks charge state, and forcing it to manual on and
+off moves GPIO3 with it. It rests around 650 mV, which is neither a 1 nor a 0, so read it with
+the internal pull-up or not at all.
+
+**GPIO45 is a strapping pin.** It selects VDD_SPI, and the module needs it low at reset for a
+3.3 V flash rail. The LED's pull-up does not defeat that — with the reset-default pull-down on,
+the pin still measures a solid 0 — so driving it low at runtime is the safe direction, and the
+LED is lit while it is. **Never pin-hold GPIO45 across a reset**: held high it straps the rail
+to 1.8 V and the module will not boot. Nothing here sleeps, so nothing does.
+
+What the firmware makes of all this is in `src/main.cpp`. The red LED is the frame's only sign of
+life: a panel keeps its picture with the power off, so a dead frame and a working one look the
+same from the front. Solid means powered and on the network, blinking means powered and off it.
+The green LED is driven off and stays off — a refresh is already unmistakable from the front, and
+nothing else earned a second lamp. The keys are read by nothing, deliberately: the obvious use
+for one is a "next picture" button, and a device built around not repainting casually should not
+grow one.
+
+The vendor firmware used them differently — red for "ready for input", green blinking through a
+refresh, BOOT to advance the picture, KEY for its mode menu. Only download mode is fixed in
+hardware: power off, then hold BOOT and click PWR.
 
 ## USB
 
@@ -96,6 +142,6 @@ The frame ships assembled with the TF card fitted and a protective mask on the p
 1. Peel the mask.
 2. The back panel unclips with the triangular tool that ships in the box.
 3. Connect the speaker to the speaker header if audio is ever wanted.
-4. Power off (hold PWR 5 s) and disconnect USB before removing the TF card.
+4. Power off (hold PWR past 6 s) and disconnect USB before removing the TF card.
 
 Waveshare publishes no written assembly guide; the wiki section is empty.
