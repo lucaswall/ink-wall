@@ -53,8 +53,14 @@ case in microseconds, which is what `test/` is for.
 
 **The agent is free to use the hardware.** Repainting the panel, flashing test firmware, pushing
 test frames and erasing NVS when the work needs it are all allowed. The panel's cycle life is
-unknown but not precious enough to slow the work down. The frame hangs on a wall with no cable
+unknown but not precious enough to slow the work down. The frame stands on a shelf with no cable
 on it, so every flash is `make ota` from the server.
+
+**The refresh count is not a budget the agent guards.** Do not report the odometer back after
+routine work, and do not narrate that a flash spent no refresh: it turns a property of the
+firmware into a custody log and reads as though something fragile were happening. Mention a
+repaint only when it would otherwise be misread — the hourly reel changing the picture
+mid-session, say.
 
 **The invariant worth keeping:** *a reflash does not repaint what the panel already shows.* The
 CRC of the painted frame is kept in NVS beside the ledger, so a boot that would paint the same
@@ -127,7 +133,7 @@ To force download mode: power off (hold PWR 5 s), then hold BOOT and click PWR.
 
 There is no `erase` target; erasing is a deliberate one-off, not a routine step.
 
-## The frame is on a wall
+## The frame is on a shelf
 
 It is powered, on WiFi, and painting hourly. Nothing is plugged into it, so **`make ota` is
 how firmware reaches it**, and the status page and MQTT are how it is inspected — see
