@@ -12,10 +12,11 @@
 
 namespace inkwall {
 
-// Fitted from a week beside a dedicated room sensor on the same shelf: the median difference put
-// the warmth at 1.25 °C, not the vendor's 4.0. It is one decimal because everything that reports
-// it does, rounded down because the difference was still drifting that way.
-constexpr float kSensorWarmthC = 1.2f;
+// Measured on the frame itself, not against another instrument: switched off for two hours it
+// cools to the room, and the reading it takes on waking, before WiFi starts, is the room. Warming
+// back up under normal operation added 1.6 °C over the next two hours, most of it in the first
+// twenty minutes. The vendor's 4.0 was never close.
+constexpr float kSensorWarmthC = 1.6f;
 
 struct Climate {
   float room_c;
