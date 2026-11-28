@@ -7,7 +7,7 @@ compile_commands.json
 .cache/
 
 # Site-specific everything: real IPs, credentials, personal notes, and the mirrored slice of
-# the agent workspace. This repository is destined to be public — see RULE 0 in CLAUDE.md.
+# the agent workspace. This repository is public — see RULE 0 in CLAUDE.md.
 local/*
 !local/README.md
 

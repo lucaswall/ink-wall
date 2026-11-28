@@ -11,11 +11,10 @@ See `docs/hardware.md` for the board, `docs/protocol.md` for the wire contract,
 
 ---
 
-## RULE 0 — THIS REPOSITORY WILL BE PUBLIC
+## RULE 0 — THIS REPOSITORY IS PUBLIC
 
-It is private today and will be published later. Write every file as if it were already
-public, including commit messages — a value pushed once cannot be recalled. This rule
-outranks convenience, and it applies to code, comments, commit messages, docs, and issue
+Everything here is world-readable, including the full commit history, and a value pushed
+once cannot be recalled. This rule outranks convenience, and it applies to code, comments, commit messages, docs, and issue
 text.
 
 **Never commit, in any file or commit message:**
